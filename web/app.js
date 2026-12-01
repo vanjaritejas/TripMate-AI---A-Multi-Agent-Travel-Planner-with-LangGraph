@@ -1,0 +1,473 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
+const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString();
+const fmtDate = (iso, opts = { month: "short", day: "numeric" }) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, opts) : "");
+
+const NODES = [
+  ["guardrail", "Guardrail", "🛡️"], ["supervisor", "Supervisor", "🧭"], ["flight", "Flights", "✈️"],
+  ["hotel", "Hotels", "🏨"], ["weather", "Weather", "⛅"], ["budget", "Budget", "💰"],
+  ["itinerary", "Itinerary", "🗺️"], ["review", "Your review", "👤"], ["final", "Final plan", "📄"],
+];
+const RESEARCH = ["flight", "hotel", "weather"];
+
+let current = { threadId: null, state: {}, busy: false, status: null };
+
+// ------------------------------------------------------------------ helpers
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add("hidden"), 2600);
+}
+
+function setNode(name, cls) {
+  const el = document.querySelector(`.node[data-node="${name}"]`);
+  if (!el) return;
+  el.classList.remove("running", "done", "waiting", "blocked", "skipped");
+  if (cls) el.classList.add(cls);
+}
+
+function resetPipeline() {
+  $("nodes").innerHTML = NODES.map(([k, label, icon]) =>
+    `<li class="node" data-node="${k}"><span class="n-icon" aria-hidden="true">${icon}</span>${label}</li>`).join("");
+  $("logList").innerHTML = "";
+  $("llmCalls").textContent = "";
+}
+
+function addLog(entries) {
+  for (const e of entries || []) {
+    const li = document.createElement("li");
+    li.innerHTML = `<b>${esc(e.agent)}</b><span class="lt">${esc(e.summary)}${e.tool ? ` <span class="muted">· ${esc(e.tool)}${e.transport === "mcp" ? " via MCP" : ""}</span>` : ""}</span><span class="lms">${e.ms ?? 0} ms</span>`;
+    $("logList").appendChild(li);
+  }
+}
+
+function weatherIcon(code) {
+  if (code == null) return "🌡️";
+  if (code === 0) return "☀️";
+  if (code <= 2) return "🌤️";
+  if (code === 3) return "☁️";
+  if (code <= 48) return "🌫️";
+  if (code <= 67 || (code >= 80 && code <= 82)) return "🌧️";
+  if (code <= 77 || code === 85 || code === 86) return "❄️";
+  return "⛈️";
+}
+
+// ------------------------------------------------------------------ render
+function renderAll(state) {
+  const s = state || {};
+  const dest = s.destination_place;
+  const blocked = s.guardrail && s.guardrail.allowed === false;
+  $("results").classList.toggle("hidden", !dest || blocked);
+  if (!dest || blocked) return;
+  renderHero(s);
+  renderFlights(s);
+  renderHotels(s);
+  renderWeather(s);
+  renderBudget(s);
+  renderItinerary(s);
+}
+
+function renderHero(s) {
+  const c = s.constraints || {}, d = s.destination_place;
+  const facts = [
+    `${fmtDate(c.start_date)} – ${fmtDate(c.end_date, { month: "short", day: "numeric", year: "numeric" })}`,
+    `${c.nights} night${c.nights === 1 ? "" : "s"}`,
+    `${c.travelers} traveller${c.travelers === 1 ? "" : "s"}`,
+    `${c.hotel_style} stay`, `${c.pace} pace`,
+    s.origin_place ? `from ${s.origin_place.name}` : null,
+    c.budget_total ? `budget ${c.currency} ${Number(c.budget_total).toLocaleString()}` : null,
+    ...(c.interests || []),
+  ].filter(Boolean);
+  $("tripHero").innerHTML = `
+    <div>
+      <div class="small muted">${esc(d.country)}</div>
+      <h2>${esc(d.name)}</h2>
+      <div class="facts">${facts.map((f) => `<span class="fact">${esc(f)}</span>`).join("")}</div>
+    </div>
+    ${s.revision_count ? `<span class="tag accent">Revision ${s.revision_count}</span>` : ""}
+    ${(s.assumptions || []).length ? `<ul class="assumptions">${s.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}`;
+}
+
+function cardHead(icon, color, title, tag) {
+  return `<div class="card-head"><span class="card-icon" style="background:color-mix(in srgb, ${color} 15%, transparent)">${icon}</span><h3>${title}</h3>${tag || ""}</div>`;
+}
+const skeleton = () => `<div class="skeleton"></div><div class="skeleton" style="width:80%"></div><div class="skeleton" style="width:60%"></div>`;
+
+function renderFlights(s) {
+  const f = s.flight_results;
+  const el = $("flightsCard");
+  if (!s.origin_place) {
+    el.innerHTML = cardHead("✈️", "var(--c-flight)", "Flights") + `<p class="empty">Add a departure city (e.g. “from Boston”) to include flights.</p>`;
+    return;
+  }
+  if (!f || !f.options) { el.innerHTML = cardHead("✈️", "var(--c-flight)", "Flights") + skeleton(); return; }
+  el.innerHTML = cardHead("✈️", "var(--c-flight)", "Flights", `<span class="tag">${esc(f.distance_km.toLocaleString())} km</span>`) +
+    `<div class="small muted" style="margin:-6px 0 10px">${esc(f.route)} · round trip</div>` +
+    f.options.map((o, i) => `
+      <div class="option ${i === f.recommended_index ? "best" : ""}">
+        <div class="o-main">
+          <div class="o-title">${esc(o.label)} ${i === f.recommended_index ? '<span class="tag accent">Recommended</span>' : ""}</div>
+          <div class="o-sub">~${o.duration_hours} h each way${o.airline ? ` · ${esc(o.airline)} ${esc(o.flight_number)}${o.departure_time ? " at " + esc(o.departure_time) : ""}` : ""}</div>
+        </div>
+        <div class="o-price">${money(o.price_total)}<small>${money(o.price_per_person)} pp · est.</small></div>
+      </div>`).join("") +
+    `<a class="small" href="${safeUrl(f.options[0].booking_link)}" target="_blank" rel="noopener">Check live fares ↗</a>
+     <div class="source">${esc(f.source)}. ${esc(f.note)}</div>`;
+}
+
+function renderHotels(s) {
+  const h = s.hotel_results, el = $("hotelsCard");
+  if (!h || !h.options) { el.innerHTML = cardHead("🏨", "var(--c-hotel)", "Stay") + skeleton(); return; }
+  el.innerHTML = cardHead("🏨", "var(--c-hotel)", "Stay", `<span class="tag">${h.nights} nights · ${h.rooms} room${h.rooms > 1 ? "s" : ""}</span>`) +
+    h.options.slice(0, 4).map((o, i) => `
+      <div class="option ${i === (h.recommended_index || 0) ? "best" : ""}">
+        <div class="o-main">
+          <div class="o-title"><a href="${safeUrl(o.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(o.name)}</a></div>
+          <div class="o-sub">${esc([o.area, o.why].filter(Boolean).join(" · "))}</div>
+        </div>
+        <div class="o-price">${money(o.price_per_night)}<small>/night · ${money(o.total)} total</small></div>
+      </div>`).join("") +
+    `<a class="small" href="${safeUrl(h.search_link)}" target="_blank" rel="noopener">Search availability ↗</a>
+     <div class="source">${esc(h.source)}. ${esc(h.note)}</div>`;
+}
+
+function renderWeather(s) {
+  const w = s.weather, el = $("weatherCard");
+  if (!w) { el.innerHTML = cardHead("⛅", "var(--c-weather)", "Weather") + skeleton(); return; }
+  const tag = w.kind === "forecast" ? '<span class="tag ok">Live forecast</span>' : '<span class="tag">Seasonal guide</span>';
+  el.innerHTML = cardHead("⛅", "var(--c-weather)", "Weather", tag) +
+    (w.days.length ? `<div class="wx">${w.days.map((d) => `
+      <div class="wx-day" title="${esc(d.condition)}">
+        <div class="muted">${esc(fmtDate(d.date, { weekday: "short", day: "numeric" }))}</div>
+        <span class="wx-i" aria-hidden="true">${weatherIcon(d.code)}</span>
+        <b>${Math.round(d.temp_max_c)}°</b> <span class="muted">${Math.round(d.temp_min_c)}°</span>
+        ${d.precip_mm >= 1 ? `<div class="muted">${Number(d.precip_mm).toFixed(0)} mm</div>` : ""}
+      </div>`).join("")}</div>` : "") +
+    `<p class="small" style="margin:10px 0 0">${esc(w.summary)}</p>` +
+    (w.alerts.length ? `<ul class="alerts">${w.alerts.slice(0, 4).map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "") +
+    `<div class="source">${esc(w.source)}</div>`;
+}
+
+const BUDGET_COLORS = ["var(--c-flight)", "var(--c-hotel)", "var(--c-weather)", "var(--c-itin)", "var(--c-budget)", "var(--muted)"];
+function renderBudget(s) {
+  const b = s.budget, el = $("budgetCard");
+  if (!b) { el.innerHTML = cardHead("💰", "var(--c-budget)", "Budget") + skeleton(); return; }
+  const status = { within: ["ok", "Within budget"], tight: ["warn", "Close to budget"], over: ["danger", "Over budget"], no_budget: ["", "No budget set"] }[b.status];
+  const total = b.lines.reduce((a, l) => a + l.amount, 0) || 1;
+  el.innerHTML = cardHead("💰", "var(--c-budget)", "Budget", `<span class="tag ${status[0]}">${status[1]}</span>`) +
+    `<div class="bar" role="img" aria-label="Cost breakdown">${b.lines.map((l, i) => `<span style="width:${(l.amount / total) * 100}%;background:${BUDGET_COLORS[i % 6]}" title="${esc(l.category)}"></span>`).join("")}</div>
+     <ul class="b-lines">${b.lines.map((l, i) => `<li><span class="sw" style="background:${BUDGET_COLORS[i % 6]}"></span>${esc(l.category)}<span class="amt">${money(l.amount)}</span></li>`).join("")}</ul>
+     <div class="b-total"><span>Estimated total <span class="small muted">(${money(b.per_person_usd)} pp)</span></span><strong>${money(b.total_usd)}</strong></div>
+     ${b.budget_usd ? `<div class="small muted" style="text-align:right">Your budget ≈ ${money(b.budget_usd)} · ${b.difference_usd >= 0 ? money(b.difference_usd) + " to spare" : money(-b.difference_usd) + " over"}</div>` : ""}
+     ${b.suggestions.length ? `<ul class="suggest">${b.suggestions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+     <div class="source">All amounts are USD estimates.</div>`;
+}
+
+function renderItinerary(s) {
+  const it = s.itinerary, el = $("itineraryCard");
+  if (!it || !it.days) { el.innerHTML = cardHead("🗺️", "var(--c-itin)", "Day by day") + skeleton() + skeleton(); return; }
+  el.innerHTML = cardHead("🗺️", "var(--c-itin)", "Day by day", `<span class="tag">${it.days.length} days</span>`) +
+    `<p class="overview">${esc(it.overview)}</p>
+     <div class="days">${it.days.map((d) => `
+       <div class="day">
+         <div class="day-num"><b>${d.day}</b><span>${esc(fmtDate(d.date, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
+         <div class="day-body">
+           <h4>${esc(d.title)}</h4>
+           <div class="slots">
+             <div class="slot"><em>Morning</em>${esc(d.morning)}</div>
+             <div class="slot"><em>Afternoon</em>${esc(d.afternoon)}</div>
+             <div class="slot"><em>Evening</em>${esc(d.evening)}</div>
+           </div>
+           ${d.tip ? `<div class="day-tip">${esc(d.tip)}</div>` : ""}
+         </div>
+       </div>`).join("")}</div>` +
+    ((it.research_links || []).length || (it.sights || []).length ? `<div class="links">${[
+      ...(it.research_links || []).map((l) => `<a href="${safeUrl(l.url)}" target="_blank" rel="noopener">${esc(l.title)} ↗</a>`),
+      ...(it.sights || []).slice(0, 6).map((l) => `<a href="${safeUrl(l.url)}" target="_blank" rel="noopener">${esc(l.name)} ↗</a>`),
+    ].join("")}</div>` : "") +
+    `<div class="source">${esc(it.source)}</div>`;
+}
+
+function renderFinal(text) {
+  const box = $("final");
+  if (!text) { box.classList.add("hidden"); return; }
+  const html = window.marked ? window.marked.parse(text) : `<pre>${esc(text)}</pre>`;
+  $("finalBody").innerHTML = window.DOMPurify ? window.DOMPurify.sanitize(html) : esc(text);
+  $("finalBody").querySelectorAll("a").forEach((a) => { a.target = "_blank"; a.rel = "noopener"; });
+  box.classList.remove("hidden");
+}
+
+function showNotice(text, kind) {
+  const n = $("notice");
+  n.className = "notice " + (kind || "");
+  n.innerHTML = `<strong>${kind === "blocked" ? "Request blocked" : kind === "error" ? "Something went wrong" : "One more thing"}</strong><p style="margin:6px 0 0">${esc(text)}</p>`;
+}
+
+function applyStatus(snap) {
+  current.status = snap.status;
+  const s = snap.state || {};
+  current.state = s;
+  renderAll(s);
+  const blocked = snap.status === "blocked";
+  $("notice").classList.toggle("hidden", !blocked);
+  if (blocked) showNotice(s.final_response || s.guardrail?.reason, s.guardrail?.category === "missing_info" ? "" : "blocked");
+  $("review").classList.toggle("hidden", snap.status !== "awaiting_review");
+  if (snap.status === "awaiting_review") {
+    const r = snap.pending_review || {};
+    $("reviewMeta").textContent = `Approve it, or tell TripMate what to change (${r.max_revisions - r.revision} revisions left).`;
+    setNode("review", "waiting");
+    $("pipelineStatus").textContent = "Waiting for your review";
+  }
+  if (snap.status === "completed") {
+    renderFinal(s.final_response);
+    $("pipelineStatus").textContent = "Plan approved ✓";
+    setTimeout(() => $("final").scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+  } else renderFinal("");
+  $("llmCalls").textContent = s.llm_calls ? `· ${s.llm_calls} LLM call${s.llm_calls > 1 ? "s" : ""}` : "";
+}
+
+// ------------------------------------------------------------------ streaming
+function onNode(evt) {
+  const { node, data, trace } = evt;
+  addLog(trace);
+  Object.assign(current.state, data);
+  const blocked = data.guardrail && data.guardrail.allowed === false;
+  setNode(node, blocked ? "blocked" : "done");
+  if (blocked) { $("pipelineStatus").textContent = "Stopped"; return; }
+  const sel = current.state.selected_agents || [];
+  if (node === "guardrail") setNode("supervisor", "running");
+  if (node === "supervisor") {
+    NODES.forEach(([k]) => { if (["flight", "hotel", "weather", "budget", "itinerary"].includes(k)) setNode(k, sel.includes(k) ? null : "skipped"); });
+    const research = RESEARCH.filter((a) => sel.includes(a));
+    (research.length ? research : [sel.includes("budget") ? "budget" : "itinerary"]).forEach((a) => setNode(a, "running"));
+  }
+  if (RESEARCH.includes(node)) {
+    const pending = RESEARCH.filter((a) => sel.includes(a) && !document.querySelector(`.node[data-node="${a}"]`).classList.contains("done"));
+    if (!pending.length) setNode(sel.includes("budget") ? "budget" : "itinerary", "running");
+  }
+  if (node === "budget") setNode(sel.includes("itinerary") ? "itinerary" : "review", sel.includes("itinerary") ? "running" : "waiting");
+  if (node === "itinerary") setNode("review", "waiting");
+  if (node === "review") setNode(current.state.approved ? "final" : "supervisor", "running");
+  renderAll(current.state);
+  const cardFor = { flight: "flightsCard", hotel: "hotelsCard", weather: "weatherCard", budget: "budgetCard", itinerary: "itineraryCard" }[node];
+  if (cardFor) { const c = $(cardFor); c.classList.remove("updated"); void c.offsetWidth; c.classList.add("updated"); }
+}
+
+async function streamRequest(url, body) {
+  current.busy = true;
+  setBusy(true);
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(typeof err.detail === "string" ? err.detail : `Request failed (${res.status})`);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        const evt = JSON.parse(line);
+        if (evt.type === "start") {
+          if (current.threadId !== evt.thread_id) {
+            current.threadId = evt.thread_id;
+            history.pushState({}, "", "/trip/" + evt.thread_id);
+          }
+        } else if (evt.type === "node") onNode(evt);
+        else if (evt.type === "done") applyStatus(evt);
+        else if (evt.type === "error") { showNotice(evt.message, "error"); $("notice").classList.remove("hidden"); }
+      }
+    }
+  } catch (e) {
+    showNotice(e.message, "error");
+    $("notice").classList.remove("hidden");
+    document.querySelectorAll(".node.running").forEach((n) => n.classList.remove("running"));
+  } finally {
+    current.busy = false;
+    setBusy(false);
+    loadTrips();
+  }
+}
+
+function setBusy(b) {
+  $("planBtn").disabled = b;
+  $("approveBtn").disabled = b;
+  $("reviseBtn").disabled = b;
+  $("planBtn").textContent = b ? "Planning…" : "Plan my trip";
+  if (b) $("review").classList.add("hidden");
+}
+
+// ------------------------------------------------------------------ actions
+function startTrip(query) {
+  if (current.busy) return;
+  current = { threadId: null, state: {}, busy: false, status: null };
+  resetPipeline();
+  $("pipeline").classList.remove("hidden");
+  $("notice").classList.add("hidden");
+  $("results").classList.add("hidden");
+  $("final").classList.add("hidden");
+  $("composer").classList.add("compact");
+  $("pipelineStatus").textContent = "Working…";
+  setNode("guardrail", "running");
+  streamRequest("/api/trips", { query });
+}
+
+function sendReview(action, feedback = "") {
+  if (current.busy || !current.threadId) return;
+  if (action === "revise") {
+    if (!feedback.trim()) { $("feedback").focus(); toast("Tell TripMate what to change first."); return; }
+    addLog([{ agent: "you", summary: `Requested: “${feedback}”`, ms: 0 }]);
+    document.querySelectorAll(".node").forEach((n) => n.classList.remove("done", "waiting", "running", "skipped"));
+    ["guardrail", "review"].forEach((n) => setNode(n, "done"));
+    setNode("supervisor", "running");
+    $("pipelineStatus").textContent = "Revising…";
+  } else {
+    setNode("review", "done");
+    setNode("final", "running");
+    $("pipelineStatus").textContent = "Writing your final plan…";
+  }
+  $("feedback").value = "";
+  streamRequest(`/api/trips/${current.threadId}/review`, { action, feedback });
+}
+
+async function openTrip(id) {
+  if (current.busy) return;
+  try {
+    const res = await fetch("/api/trips/" + id);
+    if (!res.ok) throw new Error("Trip not found");
+    const snap = await res.json();
+    current = { threadId: id, state: {}, busy: false, status: null };
+    resetPipeline();
+    $("query").value = snap.trip.query;
+    $("composer").classList.add("compact");
+    $("pipeline").classList.remove("hidden");
+    $("final").classList.add("hidden");
+    addLog(snap.state.trace);
+    const done = new Set((snap.state.trace || []).map((t) => t.agent));
+    NODES.forEach(([k]) => setNode(k, done.has(k) ? "done" : null));
+    $("pipelineStatus").textContent = { completed: "Plan approved ✓", awaiting_review: "Waiting for your review", blocked: "Stopped", running: "Interrupted — start again", error: "Failed" }[snap.status] || "";
+    applyStatus(snap);
+    highlightTrip();
+    closeSidebar();
+  } catch (e) {
+    toast(e.message);
+    history.replaceState({}, "", "/");
+  }
+}
+
+function newTrip() {
+  if (current.busy) return;
+  current = { threadId: null, state: {}, busy: false, status: null };
+  history.pushState({}, "", "/");
+  ["pipeline", "results", "final", "notice", "review"].forEach((id) => $(id).classList.add("hidden"));
+  $("composer").classList.remove("compact");
+  $("query").value = "";
+  $("query").focus();
+  highlightTrip();
+  closeSidebar();
+}
+
+async function loadTrips() {
+  try {
+    const trips = await (await fetch("/api/trips")).json();
+    const list = $("tripList");
+    if (!trips.length) { list.innerHTML = '<li class="muted small">No trips yet.</li>'; return; }
+    const label = { completed: "Approved", awaiting_review: "Needs review", blocked: "Blocked", running: "Running", error: "Error" };
+    list.innerHTML = trips.map((t) => `
+      <li class="trip-item" data-id="${esc(t.thread_id)}">
+        <div class="t-main">
+          <div class="t-title">${esc(t.destination || t.title)}</div>
+          <div class="t-meta"><span class="status-dot ${esc(t.status)}"></span>${esc(label[t.status] || t.status)} · ${esc(new Date(t.updated_at).toLocaleDateString())}</div>
+        </div>
+        <button class="icon-btn t-del" data-del="${esc(t.thread_id)}" aria-label="Delete trip" title="Delete">✕</button>
+      </li>`).join("");
+    highlightTrip();
+  } catch { /* offline */ }
+}
+
+function highlightTrip() {
+  document.querySelectorAll(".trip-item").forEach((el) => el.classList.toggle("active", el.dataset.id === current.threadId));
+}
+
+function closeSidebar() { $("sidebar").classList.remove("open"); $("scrim").classList.add("hidden"); }
+
+// ------------------------------------------------------------------ wire up
+document.addEventListener("DOMContentLoaded", async () => {
+  resetPipeline();
+  $("tripForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const q = $("query").value.trim();
+    if (q.length < 8) { toast("Describe your trip in a few more words."); return; }
+    startTrip(q);
+  });
+  $("query").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("tripForm").requestSubmit();
+  });
+  $("examples").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (chip) { $("query").value = chip.textContent; $("query").focus(); }
+  });
+  $("reviewForm").addEventListener("submit", (e) => { e.preventDefault(); sendReview("revise", $("feedback").value); });
+  $("approveBtn").addEventListener("click", () => sendReview("approve"));
+  $("quickFixes").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (chip) sendReview("revise", chip.textContent);
+  });
+  $("newTripBtn").addEventListener("click", newTrip);
+  $("homeLink").addEventListener("click", (e) => { e.preventDefault(); newTrip(); });
+  $("tripList").addEventListener("click", async (e) => {
+    const del = e.target.closest("[data-del]");
+    if (del) {
+      e.stopPropagation();
+      if (!confirm("Delete this trip and its saved history? This can't be undone.")) return;
+      await fetch("/api/trips/" + del.dataset.del, { method: "DELETE" });
+      if (current.threadId === del.dataset.del) newTrip();
+      loadTrips();
+      return;
+    }
+    const item = e.target.closest(".trip-item");
+    if (item) { history.pushState({}, "", "/trip/" + item.dataset.id); openTrip(item.dataset.id); }
+  });
+  $("menuBtn").addEventListener("click", () => { $("sidebar").classList.add("open"); $("scrim").classList.remove("hidden"); });
+  $("closeSidebar").addEventListener("click", closeSidebar);
+  $("scrim").addEventListener("click", closeSidebar);
+  $("copyBtn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(current.state.final_response || ""); toast("Copied to clipboard"); } catch { toast("Copy failed"); }
+  });
+  $("downloadBtn").addEventListener("click", () => {
+    const blob = new Blob([current.state.final_response || ""], { type: "text/markdown" });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `tripmate-${(current.state.destination_place?.name || "trip").toLowerCase().replace(/\s+/g, "-")}.md` });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+  $("printBtn").addEventListener("click", () => window.print());
+  window.addEventListener("popstate", () => {
+    const m = location.pathname.match(/^\/trip\/([\w-]+)/);
+    m ? openTrip(m[1]) : newTrip();
+  });
+
+  try {
+    const h = await (await fetch("/api/health")).json();
+    const pill = $("modePill");
+    const live = [h.tools.tavily && "Tavily", h.tools.aviationstack && "AviationStack", "Open-Meteo", "Wikipedia"].filter(Boolean);
+    pill.textContent = `${h.llm} · ${live.join(", ")}${h.mcp ? " · MCP" : ""}`;
+    pill.classList.toggle("live", !h.llm.startsWith("Rule"));
+    $("dbNote").textContent = `Trips are saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"} with LangGraph checkpoints.`;
+  } catch { $("modePill").textContent = "Offline"; }
+
+  loadTrips();
+  const m = location.pathname.match(/^\/trip\/([\w-]+)/);
+  if (m) openTrip(m[1]);
+});

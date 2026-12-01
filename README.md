@@ -1,163 +1,145 @@
 # TripMate AI
 
-**An agentic travel planner designed to search flights, hotels, and ground transport, assemble a constraint-checked itinerary, and book only after explicit user approval.**
+**A multi-agent travel planner built with LangGraph.** Describe a trip in plain words; specialist agents research flights, hotels, weather and costs, build a day-by-day itinerary, and pause for your approval before writing the final plan.
 
-> 🚧 **Status: early development.** Flight search is the initial implementation focus. Full itinerary planning and approval-based booking are planned. Roadmap items will be checked after the corresponding code is added and verified.
+- Web app (FastAPI + a plain HTML/JS front end) with live agent progress
+- Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
+- Revisions re-run only the agents your feedback affects
+- Every trip is checkpointed (PostgreSQL or SQLite) and can be reopened later
+- Weather and flight tools can be served through local MCP servers
+- Works with no API keys at all (demo mode), and uses real LLM and search APIs when keys are set
 
-## Why TripMate?
-
-Most AI travel demos stop at “here are some flights.” A useful travel planner also needs to handle changing prices, expired offers, uncertain booking outcomes, and travel schedules that must fit together.
-
-TripMate is designed around those problems, with structured requests, itinerary validation, and explicit approval before booking.
-
-## Planned architecture
+## Architecture
 
 ```mermaid
 flowchart TD
-    U["User request"] --> P["Parse and validate TripRequest"]
-    P --> O["LangGraph orchestrator"]
-
-    O --> F["Flight search: Duffel"]
-    O --> H["Hotel search"]
-    O --> G["Ground transport adapter"]
-
-    F --> C["Build and validate itinerary"]
-    H --> C
-    G --> C
-
-    C --> A{"Human approval"}
-    A -->|Edit| O
-    A -->|Reject| X["Stop"]
-    A -->|Approve| R["Revalidate offers and prices"]
-
-    R --> D{"Approved details unchanged?"}
-    D -->|No| C
-    D -->|Yes| B["Submit and track booking"]
+    U["User request"] --> G{"Input guardrail"}
+    G -->|blocked| X["Stop and explain why"]
+    G -->|pass| S["Supervisor: extract constraints, pick specialists"]
+    S --> F["Flight agent"] & H["Hotel agent"] & W["Weather agent"]
+    F --> B["Budget agent"]
+    H --> B
+    W --> B
+    B --> I["Itinerary agent"]
+    I --> R{"Human review (interrupt)"}
+    R -->|revise| S
+    R -->|approve| FR["Final response agent"]
+    FR --> P[("PostgreSQL / SQLite checkpoints")]
 ```
 
-The design uses a single orchestrator with typed tools for parsing, search, validation, and booking. Explicit workflow steps make decisions and failures easier to trace and test.
-
-Persistent checkpoints and an approval pause are planned for the booking phase.
-
-## Key design decisions
-
-### Human approval gate
-
-The system will be able to search and propose options automatically. Before booking, it will show the selected itinerary, passenger details, and total price for explicit approval.
-
-Changes to approved booking details will require renewed approval.
-
-### Re-pricing before booking
-
-Selected offers will be revalidated before checkout. If price, availability, or itinerary details change, the system will return to the user for review.
-
-### Booking reliability
-
-A timeout does not necessarily mean that a booking failed.
-
-Each booking attempt will be recorded before contacting the provider. Unknown outcomes will be reconciled with provider records before retrying. Provider-supported idempotency will be used where available; unresolved attempts will require review.
-
-A locally stored key alone does not guarantee that a supplier will prevent duplicate orders.
-
-### Itinerary constraints
-
-Planned checks include:
-
-- Consistent dates across flights and hotel stays.
-- Sufficient time for transfers and connections.
-- Hotel arrival compatibility with check-in policies.
-- Time-zone differences and overnight journeys.
-- Budget limits and clearly labeled estimated costs.
-
-Unavailable supplier information will be flagged rather than treated as verified.
-
-### Pluggable ground transport
-
-Ground transport will sit behind a `GroundTransport` interface. The initial adapter will use mock results and links to external services.
-
-Direct booking will depend on supplier access and supported APIs.
-
-## Technology plan
-
-| Layer | Technology | Role |
+| Agent | What it does | Data source |
 | --- | --- | --- |
-| Language | Python 3.11+ | Application logic |
-| LLM | Claude API | Natural-language request extraction |
-| Orchestration | LangGraph | Workflow routing and state |
-| Schemas | Pydantic | Request and response validation |
-| Flights | Duffel | Flight search and test-mode booking |
-| CLI | Rich | Terminal prompts and results |
-| Hotels | Duffel Stays, subject to verification | Planned hotel integration |
-| API | FastAPI | Planned application endpoints |
-| Storage | PostgreSQL | Planned booking records and checkpoints |
-| Testing | pytest | Unit, integration, and failure-scenario tests |
+| Guardrail | Blocks off-topic, unsafe and prompt-injection requests (rules first, then LLM) | — |
+| Supervisor | Extracts dates, travellers, budget, style, pace and interests; geocodes places; picks which specialists run (on revisions, only the affected ones) | LLM + rules, Open-Meteo geocoding |
+| Flight | Round-trip options (nonstop / 1 stop / 2 stops) with a recommendation | AviationStack schedules; fares are distance-based **estimates** with a Google Flights link |
+| Hotel | 3–5 options in the requested style | Tavily search summarised by the LLM, or price-tier estimates with a Booking.com link |
+| Weather | Daily forecast, or the same dates last year when the trip is beyond 16 days; rain/heat/cold alerts | Open-Meteo (no key) |
+| Budget | Cost breakdown, total vs your budget, savings suggestions | Deterministic cost model + LLM tip |
+| Itinerary | Day-by-day plan, indoor sights on rainy days, paced to your preference | LLM + Tavily + Wikipedia geosearch |
+| Review | Pauses with LangGraph `interrupt()` until you approve or request changes (max 5 revisions) | You |
+| Final | Writes the approved plan in Markdown | LLM, or a template |
 
-Development will use Duffel test mode. Supported flight, hotel, booking, and payment flows will be verified separately during implementation.
+`TravelState` (see `tripmate/state.py`) holds the query, constraints, places, each agent's results, feedback, revision count, LLM call count, and a trace of every step.
 
-## Roadmap
+### Modes
 
-### Phase 1: Flight search
+| Keys set | Behaviour |
+| --- | --- |
+| none | **Demo mode.** Rule-based parsing and planning; live weather (Open-Meteo) and sights (Wikipedia); flight and hotel prices are estimates |
+| `GROQ_API_KEY` (or `ANTHROPIC_API_KEY`) | LLM guardrail, constraint extraction, revision routing, itinerary and final write-up |
+| `TAVILY_API_KEY` | Real hotel names and attraction research |
+| `AVIATIONSTACK_API_KEY` | Real airlines and flight numbers on the route (free plan has no fares) |
+| `USE_MCP=1` | Weather and flight tools are called through the local MCP servers in `tripmate/mcp_servers/` |
+| `DATABASE_URL` | PostgreSQL instead of the local SQLite file |
 
-- [ ] Parse natural-language requests into a typed `TripRequest`.
-- [ ] Ask for missing required information.
-- [ ] Search flights through Duffel.
-- [ ] Rank options by price, duration, and stops.
-- [ ] Display results in a CLI.
-- [ ] Verify parser, ranking, and graph tests.
+## Run locally
 
-### Phase 2: Approval and booking
+Requires Python 3.11+.
 
-- [ ] Persist workflow state.
-- [ ] Add an approval gate using LangGraph interrupts.
-- [ ] Revalidate selected offers before booking.
-- [ ] Record booking attempts before provider calls.
-- [ ] Reconcile uncertain outcomes before retrying.
-- [ ] Test rejection, expired offers, price changes, and timeouts.
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env        # optional: add API keys
+uvicorn server.app:app --reload --port 8000
+```
 
-### Phase 3: Full itinerary
+Open http://localhost:8000.
 
-- [ ] Add hotel search.
-- [ ] Add a ground transport adapter with mock results and external links.
-- [ ] Validate flights, hotels, transfers, and time zones together.
-- [ ] Present a combined itinerary and cost breakdown.
-- [ ] Handle partial booking failures across suppliers.
+With conda instead:
 
-### Phase 4: Reliability
+```bash
+conda create -n travel python=3.11 -y
+conda activate travel
+pip install -r requirements.txt
+```
 
-- [ ] Create 30–50 evaluation requests with expected outcomes.
-- [ ] Add failure-injection tests.
-- [ ] Track task success, tool errors, latency, and token cost.
-- [ ] Run automated tests through GitHub Actions.
+Command-line run (plan, one revision, approve):
 
-## Evaluation plan
+```bash
+python -m scripts.cli "5 days in Lisbon from Boston in March for 2 people, \$3000" "make it cheaper"
+```
 
-The evaluation set will include complete requests, missing information, unavailable flights, connecting journeys, expired offers, price changes, and uncertain booking outcomes.
+Run the MCP servers on their own (for MCP Inspector or another client):
 
-Tests will check whether the system asks appropriate follow-up questions, ranks options correctly, respects approval decisions, and handles failures without blindly repeating booking requests.
+```bash
+python -m tripmate.mcp_servers.weather_server
+python -m tripmate.mcp_servers.flights_server
+```
 
-Evaluation results will be published after the suite is implemented and run.
+Tests (no network or keys needed):
 
-## Getting started
+```bash
+pytest -q
+```
 
-Setup instructions will be finalized after the initial source code and dependencies are uploaded and verified.
+## Deploy
 
-The intended prerequisites are:
+**Render (recommended):** push this repo to GitHub, then in Render choose *New + → Blueprint* and select the repo. `render.yaml` creates the web service and a PostgreSQL database and wires `DATABASE_URL`. Add `GROQ_API_KEY`, `TAVILY_API_KEY` and `AVIATIONSTACK_API_KEY` when prompted.
 
-- Python 3.11 or later.
-- A Duffel test-mode access token.
-- An Anthropic API key.
+**Any Docker host** (Railway, Fly.io, Cloud Run):
 
-Credentials will be loaded from a local `.env` file. The repository will include an `.env.example` containing placeholders.
+```bash
+docker build -t tripmate-ai .
+docker run -p 8000:8000 --env-file .env tripmate-ai
+```
 
-## Intended project layout
+The public API has a simple per-IP limit (30 planning runs per hour) to protect your API keys.
 
-- `tripmate/schemas.py` — Typed travel requests and flight results.
-- `tripmate/parser.py` — Request extraction and validation.
-- `tripmate/duffel.py` — Duffel flight-search integration.
-- `tripmate/ranking.py` — Scoring by price, duration, and stops.
-- `tripmate/graph.py` — Parse, search, and rank workflow.
-- `tripmate/cli.py` — Terminal interface.
-- `tests/` — Unit and workflow tests using fake responses.
+## API
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/trips` `{query}` | Start a trip; streams NDJSON events (`start`, `node`, `done`, `error`) |
+| `POST` | `/api/trips/{id}/review` `{action: approve\|revise, feedback}` | Resume from review; streams events |
+| `GET` | `/api/trips` | Saved trips |
+| `GET` | `/api/trips/{id}` | Current state and pending review |
+| `DELETE` | `/api/trips/{id}` | Delete a trip and its checkpoints |
+| `GET` | `/api/health` | Active LLM, tools, MCP and database |
+
+## Project layout
+
+```
+tripmate/
+  state.py         TravelState and schemas
+  graph.py         LangGraph workflow
+  agents.py        All agent nodes
+  parsing.py       Rule-based parsing and guardrail rules
+  llm.py           Groq / Claude access with graceful fallback
+  toolbox.py       Direct or MCP tool calls
+  persistence.py   Checkpointer + trips table (Postgres or SQLite)
+  tools/           geo, weather, flights, hotels, search
+  mcp_servers/     weather_server.py, flights_server.py (FastMCP)
+server/app.py      FastAPI app and streaming API
+web/               index.html, styles.css, app.js
+tests/             parser, guardrail and workflow tests
+```
+
+## Limitations and next steps
+
+- Flight and hotel prices are estimates. Live fares need a pricing API such as Duffel or Amadeus.
+- Booking is not implemented. The planned next phase is Duffel test-mode booking behind the existing approval gate, with re-pricing before checkout and booking attempts recorded before provider calls.
+- Ground transport between cities is not covered yet.
+- Budget conversion uses fixed exchange rates.
 
 ## License
 
