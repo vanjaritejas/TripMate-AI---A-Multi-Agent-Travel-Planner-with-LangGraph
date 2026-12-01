@@ -61,3 +61,33 @@ def llm_text_falls_back(monkeypatch):
 def test_all_fail_returns_none(monkeypatch):
     use(monkeypatch, [FakeModel("big", [RuntimeError("down")])])
     assert llm.structured(Answer, "sys", "user") is None
+
+
+def _names_with(monkeypatch, available, main="llama-3.3-70b-versatile", light="llama-3.1-8b-instant"):
+    import dataclasses
+    monkeypatch.setattr(llm, "settings", dataclasses.replace(llm.settings, groq_model=main, groq_fallback_model=light))
+    monkeypatch.setattr(llm, "_groq_available", lambda: tuple(available))
+    llm._groq_names.cache_clear()
+    try:
+        return llm._groq_names()
+    finally:
+        llm._groq_names.cache_clear()
+
+
+def test_configured_models_kept_when_available(monkeypatch):
+    names = _names_with(monkeypatch, ["llama-3.1-8b-instant", "llama-3.3-70b-versatile", "openai/gpt-oss-120b"])
+    assert names == ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+
+
+def test_retired_models_replaced(monkeypatch):
+    names = _names_with(monkeypatch, ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3-32b"])
+    assert names == ("openai/gpt-oss-120b", "openai/gpt-oss-20b")
+
+
+def test_unknown_catalog_uses_any_model(monkeypatch):
+    names = _names_with(monkeypatch, ["future-model-x"])
+    assert names == ("future-model-x",)
+
+
+def test_listing_failure_trusts_config(monkeypatch):
+    assert _names_with(monkeypatch, []) == ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
