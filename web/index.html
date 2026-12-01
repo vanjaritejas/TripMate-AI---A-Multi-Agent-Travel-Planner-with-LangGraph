@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <script>try { if (localStorage.getItem("tripmate-theme") === "dark") document.documentElement.dataset.theme = "dark"; } catch (e) {}</script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" defer></script>
   <script src="/static/app.js" defer></script>
@@ -25,6 +26,7 @@
     </a>
     <div class="topbar-right">
       <span class="mode-pill" id="modePill" title="Which model and data sources are active">Connecting…</span>
+      <button class="icon-btn theme-btn" id="themeBtn" type="button" aria-label="Switch to dark mode" title="Switch to dark mode">🌙</button>
       <button class="btn btn-ghost" id="newTripBtn">New trip</button>
     </div>
   </header>
