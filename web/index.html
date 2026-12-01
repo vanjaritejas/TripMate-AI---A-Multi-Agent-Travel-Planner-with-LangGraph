@@ -142,14 +142,66 @@
         </form>
 
         <div class="popular" id="examples">
-          <h2 class="section-title">Popular trips</h2>
+          <div class="pop-head">
+            <h2>Trending destinations</h2>
+            <p class="muted small">Pick one to fill in the search, then add where you're starting from.</p>
+          </div>
           <div class="pop-grid">
-            <button type="button" class="pop-card" data-to="Lisbon" data-nights="4" data-interests="food,museums" style="--g1:#f97316;--g2:#e11d48"><span class="pop-emoji">🚋</span><b>Lisbon</b><small>Portugal · 4 nights · food & museums</small></button>
-            <button type="button" class="pop-card" data-to="Tokyo" data-nights="7" data-interests="food,history" style="--g1:#ec4899;--g2:#7c3aed"><span class="pop-emoji">🗼</span><b>Tokyo</b><small>Japan · 7 nights · food & temples</small></button>
-            <button type="button" class="pop-card" data-to="Paris" data-nights="3" data-interests="museums,food" data-style="luxury" style="--g1:#2563eb;--g2:#0ea5e9"><span class="pop-emoji">🥐</span><b>Paris</b><small>France · long weekend · art & food</small></button>
-            <button type="button" class="pop-card" data-to="Bali" data-nights="6" data-interests="beaches,nature" data-pace="relaxed" style="--g1:#10b981;--g2:#0d9488"><span class="pop-emoji">🌴</span><b>Bali</b><small>Indonesia · 6 nights · beaches</small></button>
-            <button type="button" class="pop-card" data-to="Las Vegas" data-nights="3" data-interests="nightlife,shopping" style="--g1:#f59e0b;--g2:#dc2626"><span class="pop-emoji">🎰</span><b>Las Vegas</b><small>USA · 3 nights · shows & nightlife</small></button>
-            <button type="button" class="pop-card" data-to="Reykjavik" data-nights="5" data-interests="nature" style="--g1:#0ea5e9;--g2:#4f46e5"><span class="pop-emoji">🌋</span><b>Reykjavik</b><small>Iceland · 5 nights · nature</small></button>
+            <article class="pop-card wide" data-to="Tokyo" data-nights="7" data-interests="food,history">
+              <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/43/Sensoji_2023.jpg/1280px-Sensoji_2023.jpg" alt="Sensō-ji, Tokyo" loading="lazy" decoding="async" />
+              <div class="pop-body">
+                <span class="pop-country">Japan</span>
+                <h3>Tokyo</h3>
+                <p>Temples, ramen and neon nights</p>
+                <span class="pop-meta">7 nights · food &amp; temples</span>
+                <button type="button" class="pop-btn">Plan this trip <span aria-hidden="true">↗</span></button>
+              </div>
+              <a class="pop-credit" href="https://commons.wikimedia.org/wiki/File:Sensoji_2023.jpg" target="_blank" rel="noopener">Photo: Akonnchiroll · CC0</a>
+            </article>
+            <article class="pop-card " data-to="Lisbon" data-nights="4" data-interests="food,museums">
+              <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/41/Lisbon_%2836831596786%29_%28cropped%29.jpg/1280px-Lisbon_%2836831596786%29_%28cropped%29.jpg" alt="Lisbon, Lisbon" loading="lazy" decoding="async" />
+              <div class="pop-body">
+                <span class="pop-country">Portugal</span>
+                <h3>Lisbon</h3>
+                <p>Trams, tiles and pastéis de nata</p>
+                <span class="pop-meta">4 nights · food &amp; museums</span>
+                <button type="button" class="pop-btn">Plan this trip <span aria-hidden="true">↗</span></button>
+              </div>
+              <a class="pop-credit" href="https://commons.wikimedia.org/wiki/File:Lisbon_(36831596786)_(cropped).jpg" target="_blank" rel="noopener">Photo: Deensel · CC BY 2.0</a>
+            </article>
+            <article class="pop-card half" data-to="Bali" data-nights="6" data-interests="beaches,nature" data-pace="relaxed">
+              <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8d/TanahLot_2014.JPG/1280px-TanahLot_2014.JPG" alt="Tanah Lot, Bali" loading="lazy" decoding="async" />
+              <div class="pop-body">
+                <span class="pop-country">Indonesia</span>
+                <h3>Bali</h3>
+                <p>Sea temples and slow beach days</p>
+                <span class="pop-meta">6 nights · beaches &amp; nature</span>
+                <button type="button" class="pop-btn">Plan this trip <span aria-hidden="true">↗</span></button>
+              </div>
+              <a class="pop-credit" href="https://commons.wikimedia.org/wiki/File:TanahLot_2014.JPG" target="_blank" rel="noopener">Photo: Grayswoodsurrey · CC BY-SA 4.0</a>
+            </article>
+            <article class="pop-card quarter" data-to="Paris" data-nights="3" data-interests="museums,food" data-style="luxury">
+              <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4b/La_Tour_Eiffel_vue_de_la_Tour_Saint-Jacques%2C_Paris_ao%C3%BBt_2014_%282%29.jpg/1280px-La_Tour_Eiffel_vue_de_la_Tour_Saint-Jacques%2C_Paris_ao%C3%BBt_2014_%282%29.jpg" alt="Paris, Paris" loading="lazy" decoding="async" />
+              <div class="pop-body">
+                <span class="pop-country">France</span>
+                <h3>Paris</h3>
+                <p>Art, cafés and the Seine</p>
+                <span class="pop-meta">3 nights · art &amp; food</span>
+                <button type="button" class="pop-btn">Plan this trip <span aria-hidden="true">↗</span></button>
+              </div>
+              <a class="pop-credit" href="https://commons.wikimedia.org/wiki/File:La_Tour_Eiffel_vue_de_la_Tour_Saint-Jacques,_Paris_ao%C3%BBt_2014_(2).jpg" target="_blank" rel="noopener">Photo: Yann Caradec from Paris, France · CC BY-SA 2.0</a>
+            </article>
+            <article class="pop-card quarter" data-to="Las Vegas" data-nights="3" data-interests="nightlife,shopping">
+              <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Las_Vegas_Strip_09_2017_4897.jpg/1280px-Las_Vegas_Strip_09_2017_4897.jpg" alt="Las Vegas Strip, Las Vegas" loading="lazy" decoding="async" />
+              <div class="pop-body">
+                <span class="pop-country">USA</span>
+                <h3>Las Vegas</h3>
+                <p>Shows, lights and canyon trips</p>
+                <span class="pop-meta">3 nights · shows &amp; nightlife</span>
+                <button type="button" class="pop-btn">Plan this trip <span aria-hidden="true">↗</span></button>
+              </div>
+              <a class="pop-credit" href="https://commons.wikimedia.org/wiki/File:Las_Vegas_Strip_09_2017_4897.jpg" target="_blank" rel="noopener">Photo: Mariordo (Mario Roberto Durán Ortiz) · CC BY-SA 4.0</a>
+            </article>
           </div>
         </div>
       </section>
@@ -172,6 +224,7 @@
 
       <!-- Results -->
       <section class="results hidden" id="results">
+        <div class="dest-photo hidden" id="destPhoto"></div>
         <div class="trip-hero" id="tripHero"></div>
         <div class="grid">
           <article class="card" id="flightsCard"></article>
