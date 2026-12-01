@@ -50,7 +50,7 @@ button { font: inherit; color: inherit; }
 .topbar .theme-btn { border-radius: 999px; }
 .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; }
 .logo { color: var(--brand-red); display: flex; }
-.wordmark { font: 800 29px/1 "Poppins", var(--font); color: var(--brand-red); letter-spacing: -.045em; padding-bottom: 3px; }
+.wordmark { font: 700 31px/1 "Fredoka", var(--font); color: var(--brand-red); letter-spacing: -.01em; padding-bottom: 2px; }
 .ai-chip { align-self: flex-start; margin: 4px 0 0 -2px; font: 800 10px/1 var(--font); letter-spacing: .04em; color: #fff;
   background: var(--accent); padding: 3px 6px; border-radius: 999px; }
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
@@ -424,7 +424,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 @media (max-width: 560px) {
   .topbar { margin: 8px 10px 4px; height: 56px; padding: 0 8px 0 10px; top: 8px; }
-  .wordmark { font-size: 23px; }
+  .wordmark { font-size: 25px; }
   .logo svg { width: 28px; height: 28px; }
   .ai-chip { display: none; }
   .topbar { gap: 6px; }
