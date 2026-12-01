@@ -48,7 +48,12 @@ DEFAULT_COST = (130, 75)
 STYLE_MULTIPLIER = {"budget": 0.55, "mid": 1.0, "luxury": 2.4}
 
 
+ALIASES = {"vegas": "Las Vegas", "nyc": "New York", "ny": "New York", "la": "Los Angeles", "sf": "San Francisco",
+           "dc": "Washington", "rio": "Rio de Janeiro", "bombay": "Mumbai", "kl": "Kuala Lumpur", "saigon": "Ho Chi Minh City"}
+
+
 def geocode(name: str) -> Optional[Place]:
+    name = ALIASES.get(name.strip().lower(), name)
     data = get_json(
         "https://geocoding-api.open-meteo.com/v1/search",
         {"name": name.split(",")[0].strip(), "count": 5, "language": "en", "format": "json"},

@@ -98,6 +98,27 @@ def extract_destination(q: str) -> Optional[str]:
     return None
 
 
+def extract_extra_destinations(q: str, destination: Optional[str]) -> list[str]:
+    """Places chained after the main one: 'trip to vegas and arizona' -> ['arizona']."""
+    if not destination:
+        return []
+    extras: list[str] = []
+    pos = q.lower().find(destination.lower())
+    rest = q[pos + len(destination):] if pos >= 0 else ""
+    while True:
+        m = re.match(r"\s*(?:,|&|and|then|plus)\s+(?:also\s+)?([A-Za-z][A-Za-z .'-]+?)" + STOP, rest, re.I)
+        if not m:
+            break
+        place = _clean_place(m.group(1))
+        if not place or re.search(r"\b(?:" + "|".join(["hotel", "flight", "back", "return", "stay", "budget", "food",
+                                                         "museum", "beach", "my", "our", "kids", "family"]) + r")",
+                                  place, re.I) or place.lower() in MONTHS:
+            break
+        extras.append(place)
+        rest = rest[m.end(1):]
+    return extras
+
+
 def extract_origin(q: str) -> Optional[str]:
     m = re.search(r"\bfrom\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, q, re.I)
     if m:
@@ -224,13 +245,42 @@ def extract_pace(q: str) -> Optional[str]:
     return None
 
 
+HOTEL_TYPES = r"hotel|resort|inn|suites|lodge|hostel|motel|guesthouse"
+HOTEL_BRANDS = r"ritz|hilton|marriott|hyatt|sheraton|westin|four seasons|waldorf|fairmont|st\.? regis|mandarin oriental|" \
+               r"peninsula|shangri-la|aman|bellagio|wynn|venetian|caesars|savoy|plaza|taj|oberoi"
+GENERIC = r"a|an|the|nice|good|great|cheap|cheaper|luxury|luxurious|budget|central|some|any|small|big|cosy|cozy|" \
+          r"boutique|fancy|decent|5[- ]star|4[- ]star|3[- ]star|my|our"
+
+
+def extract_hotel(q: str) -> Optional[str]:
+    """A specific hotel the traveller named, e.g. 'stay at the Trump International Hotel'."""
+    pattern = (r"\b(?:stay(?:ing)?|hotel|book(?:ed|ing)?|room|accommodation)\s+(?:in|at)\s+(?:the\s+)?(.+?)"
+               r"(?=\s+(?:for|with|from|on|in|during|and|near|under|while|please)\b|[,.!?;(]|\s+\d|$)")
+    for m in re.finditer(pattern, q, re.I):
+        name = m.group(1).strip(" .,'\"")
+        if not re.search(r"\b(?:" + HOTEL_TYPES + "|" + HOTEL_BRANDS + r")\b", name, re.I):
+            continue  # "stay in Lisbon" is a city, not a hotel
+        rest = re.sub(r"\b(?:" + GENERIC + "|" + HOTEL_TYPES + r")\b", "", name, flags=re.I).strip()
+        if rest or re.search(r"\b(?:" + HOTEL_BRANDS + r")\b", name, re.I):
+            return name[:80]
+    return None
+
+
+def split_places(text: str) -> list[str]:
+    """'Las Vegas and Arizona' -> ['Las Vegas', 'Arizona']."""
+    parts = re.split(r"\s*(?:,|&|\+|/|\band\b|\bthen\b|\bplus\b)\s*", text, flags=re.I)
+    return [p.strip() for p in parts if p and p.strip()]
+
+
 def parse_request(q: str, today: date) -> dict[str, Any]:
     """Extract constraint fields that are explicitly present in the text (others are None)."""
     start, end = extract_dates(q, today)
     budget, currency = extract_budget(q)
+    destination = extract_destination(q)
     return {
         "origin": extract_origin(q),
-        "destination": extract_destination(q),
+        "destination": destination,
+        "extra_destinations": extract_extra_destinations(q, destination),
         "start_date": start.isoformat() if start else None,
         "end_date": end.isoformat() if end else None,
         "nights": extract_nights(q),
@@ -240,6 +290,7 @@ def parse_request(q: str, today: date) -> dict[str, Any]:
         "hotel_style": extract_style(q),
         "interests": [k for k, p in INTERESTS.items() if re.search(p, q, re.I)],
         "pace": extract_pace(q),
+        "preferred_hotel": extract_hotel(q),
     }
 
 
