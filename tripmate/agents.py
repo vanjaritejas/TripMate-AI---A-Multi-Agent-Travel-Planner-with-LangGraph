@@ -520,7 +520,9 @@ def final_node(state: TravelState) -> dict[str, Any]:
             "You are TripMate. Write the final, approved travel plan in Markdown for the traveller: a title, a "
             "one-paragraph summary, then sections Flights, Stay, Weather, Day-by-day, Budget, and Before you go "
             "(3-5 practical tips: visas, transit cards, tipping, packing). Use only the provided data; keep "
-            "estimates labelled as estimates and keep links. Be warm and concise.",
+            "estimates labelled as estimates and keep links. Never invent flights, airlines, times, prices, "
+            "hotels or links. If 'flight' is null, the Flights section is one sentence saying no departure "
+            "city was given, so flights were not included. Be warm and concise.",
             json.dumps(payload, default=str),
         )
         calls = 1
