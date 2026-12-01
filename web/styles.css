@@ -7,12 +7,16 @@
   --radius: 12px;
   --brand-red: #e11d48;
   --top-h: 78px;
+  --bubble-bg: linear-gradient(90deg, rgba(191,219,254,.92) 0%, rgba(219,234,254,.92) 30%, rgba(224,231,255,.92) 65%, rgba(233,213,255,.9) 100%);
+  --bubble-edge: rgba(255,255,255,.9);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
   --brand-red: #fb7185;
+  --bubble-bg: linear-gradient(90deg, rgba(30,58,138,.85), rgba(49,46,129,.85) 60%, rgba(76,29,149,.8));
+  --bubble-edge: rgba(147,197,253,.35);
     --bg: #0a0f1c; --surface: #111827; --surface-2: #1a2334; --border: #263247; --text: #f1f5fb;
     --muted: #a6b0c3; --accent: #60a5fa; --accent-strong: #93c5fd; --accent-soft: #15284a; --on-accent: #06142b;
     --warn: #fbbf24; --warn-soft: #3a2b0c; --danger: #f87171; --danger-soft: #3b1518; --ok: #4ade80; --ok-soft: #10301d;
@@ -34,9 +38,14 @@ button { font: inherit; color: inherit; }
 /* top bar */
 .topbar { position: sticky; top: 10px; z-index: 20; display: flex; align-items: center; gap: 12px; height: 62px;
   margin: 10px 16px 6px; padding: 0 12px 0 18px; border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 86%, transparent); backdrop-filter: blur(14px) saturate(1.4);
-  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
-  box-shadow: 0 8px 28px rgba(15, 23, 42, .10), inset 0 1px 0 rgba(255,255,255,.6); }
+  background: var(--bubble-bg); backdrop-filter: blur(16px) saturate(1.5);
+  border: 2px solid var(--bubble-edge);
+  box-shadow: 0 10px 30px rgba(37, 99, 235, .18), inset 0 2px 0 rgba(255,255,255,.75), inset 0 -10px 24px rgba(147,197,253,.25); }
+.topbar::before { content: ""; position: absolute; inset: 3px 24px auto; height: 45%; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(255,255,255,.65), rgba(255,255,255,0)); }
+.topbar > * { position: relative; }
+.topbar .btn-ghost, .topbar .theme-btn { background: rgba(255,255,255,.9); border-color: rgba(255,255,255,.95); box-shadow: 0 1px 3px rgba(30,58,138,.12); }
+.topbar .mode-pill { background: rgba(255,255,255,.75); border-color: rgba(255,255,255,.9); }
 .topbar .btn { border-radius: 999px; }
 .topbar .theme-btn { border-radius: 999px; }
 .brand { display: flex; align-items: center; gap: 8px; text-decoration: none; }
@@ -423,3 +432,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   .topbar .btn-ghost { padding: 7px 12px; font-size: 14px; }
   .topbar .theme-btn { width: 34px; height: 34px; font-size: 15px; }
 }
+
+:root[data-theme="dark"] .topbar::before { background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0)); }
+:root[data-theme="dark"] .topbar .btn-ghost, :root[data-theme="dark"] .topbar .theme-btn, :root[data-theme="dark"] .topbar .mode-pill {
+  background: rgba(15,23,42,.55); border-color: rgba(147,197,253,.3); }
