@@ -406,28 +406,28 @@ function closeSidebar() { $("sidebar").classList.remove("open"); $("scrim").clas
 // ------------------------------------------------------------------ wire up
 document.addEventListener("DOMContentLoaded", async () => {
   resetPipeline();
-  $("tripForm").addEventListener("submit", (e) => {
+  $("tripForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const q = $("query").value.trim();
     if (q.length < 8) { toast("Describe your trip in a few more words."); return; }
     startTrip(q);
   });
-  $("query").addEventListener("keydown", (e) => {
+  $("query")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("tripForm").requestSubmit();
   });
-  $("examples").addEventListener("click", (e) => {
+  $("examples")?.addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
     if (chip) { $("query").value = chip.textContent; $("query").focus(); }
   });
-  $("reviewForm").addEventListener("submit", (e) => { e.preventDefault(); sendReview("revise", $("feedback").value); });
-  $("approveBtn").addEventListener("click", () => sendReview("approve"));
-  $("quickFixes").addEventListener("click", (e) => {
+  $("reviewForm")?.addEventListener("submit", (e) => { e.preventDefault(); sendReview("revise", $("feedback").value); });
+  $("approveBtn")?.addEventListener("click", () => sendReview("approve"));
+  $("quickFixes")?.addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
     if (chip) sendReview("revise", chip.textContent);
   });
-  $("newTripBtn").addEventListener("click", newTrip);
-  $("homeLink").addEventListener("click", (e) => { e.preventDefault(); newTrip(); });
-  $("tripList").addEventListener("click", async (e) => {
+  $("newTripBtn")?.addEventListener("click", newTrip);
+  $("homeLink")?.addEventListener("click", (e) => { e.preventDefault(); newTrip(); });
+  $("tripList")?.addEventListener("click", async (e) => {
     const del = e.target.closest("[data-del]");
     if (del) {
       e.stopPropagation();
@@ -440,19 +440,22 @@ document.addEventListener("DOMContentLoaded", async () => {
     const item = e.target.closest(".trip-item");
     if (item) { history.pushState({}, "", "/trip/" + item.dataset.id); openTrip(item.dataset.id); }
   });
-  $("menuBtn").addEventListener("click", () => { $("sidebar").classList.add("open"); $("scrim").classList.remove("hidden"); });
-  $("closeSidebar").addEventListener("click", closeSidebar);
-  $("scrim").addEventListener("click", closeSidebar);
-  $("copyBtn").addEventListener("click", async () => {
+  $("menuBtn")?.addEventListener("click", () => { $("sidebar").classList.add("open"); $("scrim").classList.remove("hidden"); });
+  $("closeSidebar")?.addEventListener("click", closeSidebar);
+  $("scrim")?.addEventListener("click", closeSidebar);
+  $("copyBtn")?.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(current.state.final_response || ""); toast("Copied to clipboard"); } catch { toast("Copy failed"); }
   });
-  $("downloadBtn").addEventListener("click", () => {
+  $("downloadBtn")?.addEventListener("click", () => {
     const blob = new Blob([current.state.final_response || ""], { type: "text/markdown" });
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `tripmate-${(current.state.destination_place?.name || "trip").toLowerCase().replace(/\s+/g, "-")}.md` });
     a.click();
     URL.revokeObjectURL(a.href);
   });
-  $("printBtn").addEventListener("click", () => window.print());
+  $("pdfBtn")?.addEventListener("click", (e) => {
+    if (!current.threadId) { e.preventDefault(); return; }
+    $("pdfBtn").href = `/api/trips/${current.threadId}/pdf`;
+  });
   window.addEventListener("popstate", () => {
     const m = location.pathname.match(/^\/trip\/([\w-]+)/);
     m ? openTrip(m[1]) : newTrip();
