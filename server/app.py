@@ -23,6 +23,7 @@ from tripmate.config import settings
 from tripmate.graph import build_graph
 from tripmate.llm import llm_label
 from tripmate.pdf import build_trip_pdf
+from tripmate.tools.geo import search_places
 from tripmate.persistence import Store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -123,6 +124,11 @@ def health() -> dict[str, Any]:
         "mcp": settings.use_mcp,
         "database": store.backend,
     }
+
+
+@app.get("/api/places")
+def places(q: str = "") -> list[dict[str, Any]]:
+    return search_places(q[:60]) if len(q.strip()) >= 2 else []
 
 
 @app.post("/api/trips")

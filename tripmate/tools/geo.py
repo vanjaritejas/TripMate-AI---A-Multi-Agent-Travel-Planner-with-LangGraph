@@ -75,6 +75,30 @@ def geocode(name: str) -> Optional[Place]:
     ) if pick else None
 
 
+def search_places(query: str, count: int = 6) -> list[dict]:
+    """City suggestions for the search form (Open-Meteo geocoding, no key)."""
+    q = ALIASES.get(query.strip().lower(), query.strip())
+    if len(q) < 2:
+        return []
+    data = get_json("https://geocoding-api.open-meteo.com/v1/search",
+                    {"name": q, "count": count * 2, "language": "en", "format": "json"})
+    results = sorted((data or {}).get("results") or [], key=lambda r: -(r.get("population") or 0))
+    out, seen, coded = [], set(), set()
+    for r in results:
+        key = (r.get("name"), r.get("country"))
+        if key in seen or not r.get("feature_code", "PPL").startswith("PPL"):
+            continue
+        seen.add(key)
+        code = CITY_IATA.get(r["name"].lower(), "")
+        if code in coded:  # only the largest city with this name gets the airport code
+            code = ""
+        coded.add(code)
+        out.append({"name": r["name"], "country": r.get("country", ""), "region": r.get("admin1", ""),
+                    "iata": code, "population": r.get("population") or 0})
+    out.sort(key=lambda x: (not x["iata"], -x["population"]))
+    return out[:count]
+
+
 def country_code(place: dict) -> str:
     from_name = {
         "united states": "US", "canada": "CA", "united kingdom": "GB", "france": "FR", "italy": "IT",
