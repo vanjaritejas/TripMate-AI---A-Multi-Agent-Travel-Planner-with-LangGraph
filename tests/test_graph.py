@@ -33,7 +33,7 @@ def offline(monkeypatch):
         return search_flights(**kw), "direct"
 
     monkeypatch.setattr(agents, "call_tool", fake_tool)
-    monkeypatch.setattr("tripmate.tools.hotels.tavily_search", lambda q: [])
+    monkeypatch.setattr("tripmate.tools.hotels.tavily_search", lambda q, **kw: [])
 
 
 def run(graph, payload, cfg):
@@ -100,3 +100,31 @@ def test_keyword_off_topic_kept_when_llm_fails(monkeypatch):
     monkeypatch.setattr(agents.llm, "structured", lambda *a: None)
     out = agents.guardrail_node({"user_query": "what is 2 + 2 equal to?"})
     assert out["guardrail"]["category"] == "off_topic"
+
+
+def test_multi_place_destination_and_named_hotel(monkeypatch):
+    PLACES["las vegas"] = Place(name="Las Vegas", country="United States", latitude=36.17, longitude=-115.14, iata="LAS")
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "3 nights Trip to Las Vegas, Arizona and hotel in Trump International Hotel",
+                "revision_count": 0, "constraints": {}}, cfg)
+    # Simulate an LLM that returned the combined place name.
+    s = graph.get_state(cfg).values
+    assert s["destination_place"]["name"] == "Las Vegas"
+    assert s["hotel_results"]["options"][0]["name"] == "Trump International Hotel"
+    assert s["hotel_results"]["options"][0]["why"].startswith("The hotel you asked for")
+
+
+def test_combined_destination_is_split(monkeypatch):
+    PLACES["las vegas"] = Place(name="Las Vegas", country="United States", latitude=36.17, longitude=-115.14, iata="LAS")
+    real_parse = agents.parse_request
+    monkeypatch.setattr(agents, "parse_request",
+                        lambda q, t: {**real_parse(q, t), "destination": "Las Vegas and Arizona"})
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "4 days trip to vegas and arizona", "revision_count": 0}, cfg)
+    s = graph.get_state(cfg).values
+    assert graph.get_state(cfg).next == ("review",)
+    assert s["constraints"]["destination"] == "Las Vegas"
+    assert s["constraints"]["extra_destinations"] == ["Arizona"]
+    assert any(d["title"] == "Day trip: Arizona" for d in s["itinerary"]["days"])

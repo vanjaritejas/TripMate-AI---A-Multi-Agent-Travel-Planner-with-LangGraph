@@ -26,7 +26,9 @@ class TripConstraints(BaseModel):
     """What the supervisor extracts from the request (and from later revisions)."""
 
     origin: Optional[str] = Field(None, description="Departure city, if given")
-    destination: Optional[str] = Field(None, description="Main destination city")
+    destination: Optional[str] = Field(None, description="ONE main destination city to stay in (never a list)")
+    extra_destinations: list[str] = Field(default_factory=list, description="Other places to visit on the same "
+                                          "trip, e.g. 'Las Vegas and Arizona' -> destination 'Las Vegas', extra ['Arizona']")
     start_date: Optional[str] = Field(None, description="Trip start date, YYYY-MM-DD")
     end_date: Optional[str] = Field(None, description="Trip end date, YYYY-MM-DD")
     nights: Optional[int] = Field(None, description="Number of nights")
@@ -37,6 +39,7 @@ class TripConstraints(BaseModel):
     hotel_style: Literal["budget", "mid", "luxury"] = Field("mid")
     interests: list[str] = Field(default_factory=list, description="Interests, e.g. food, museums, hiking")
     pace: Literal["relaxed", "balanced", "packed"] = Field("balanced")
+    preferred_hotel: Optional[str] = Field(None, description="A specific hotel the traveller named, if any")
     notes: list[str] = Field(default_factory=list, description="Other requirements in short phrases")
 
 

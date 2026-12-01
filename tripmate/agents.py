@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import llm
 from .config import settings
-from .parsing import TO_USD, agents_for_feedback, check_request, parse_request
+from .parsing import TO_USD, agents_for_feedback, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
 from .toolbox import call_tool
 from .tools.geo import STYLE_MULTIPLIER, cost_level, geocode
@@ -152,7 +152,28 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
     dest = state.get("destination_place") if not dest_changed else None
     if dest is None and constraints.get("destination"):
         place = geocode(constraints["destination"])
+        if place is None:  # e.g. "Las Vegas and Arizona": base in the first place found, visit the rest
+            parts = split_places(constraints["destination"])
+            for i, part in enumerate(parts):
+                place = geocode(part) if len(parts) > 1 else None
+                if place:
+                    others = [p for j, p in enumerate(parts) if j != i]
+                    constraints["destination"] = part
+                    constraints["extra_destinations"] = list(dict.fromkeys(
+                        (constraints.get("extra_destinations") or []) + others))
+                    break
         dest = place.model_dump() if place else None
+    # Tidy extra places: capitalise, de-duplicate case-insensitively, drop the main destination.
+    seen = {(dest or {}).get("name", "").lower(), (constraints.get("destination") or "").lower()}
+    tidy = []
+    for extra in constraints.get("extra_destinations") or []:
+        name = extra.title() if extra.islower() else extra
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            tidy.append(name)
+    constraints["extra_destinations"] = tidy
+    if tidy and dest and not revising:
+        assumptions.append(f"Staying in {dest['name']}; {', '.join(tidy)} planned as day trip{'s' if len(tidy) > 1 else ''}.")
     if dest is None:
         reason = ("I couldn't tell where you want to go. Which city or region should I plan for?"
                   if not constraints.get("destination")
@@ -232,7 +253,7 @@ def hotel_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c = state["constraints"]
     result = search_hotels(state["destination_place"], c["start_date"], c["end_date"], c["nights"],
-                           c["travelers"], c["hotel_style"], c.get("interests", []))
+                           c["travelers"], c["hotel_style"], c.get("interests", []), c.get("preferred_hotel"))
     calls = result.pop("_llm_calls", 0)
     top = result["options"][0]
     return {
@@ -366,6 +387,14 @@ def _fallback_itinerary(state: TravelState, sights: list[dict[str, Any]]) -> dic
                     "Check out and head to the airport or station", "—")
         else:
             focus = ", ".join(c.get("interests") or []) or "highlights"
+            extras = c.get("extra_destinations") or []
+            if i <= len(extras) and i < c["nights"]:
+                trip = extras[i - 1]
+                days.append({"day": i + 1, "date": day.isoformat(), "title": f"Day trip: {trip}",
+                             "morning": f"Early departure for {trip} (book a tour or rental car)",
+                             "afternoon": f"Explore the highlights of {trip}",
+                             "evening": f"Return to {d['name']} for dinner", "tip": "Long day — start early."})
+                continue
             plan = (f"Explore {d['name']} — {focus}",
                     names[0] if names else "Guided walking tour of the historic centre",
                     " · ".join(names[1:-1] or names[1:2]) or "Neighbourhood wander and local café stop",
@@ -401,7 +430,8 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
             ItineraryPlan,
             "You are an expert local travel planner. Build a realistic day-by-day itinerary. Day 1 is arrival "
             "and the last day is departure, so keep them light. Group nearby sights, respect the pace, put indoor "
-            "activities on rainy days, and name specific real places. Apply all traveller feedback.",
+            "activities on rainy days, and name specific real places. Apply all traveller feedback. If "
+            "extra_destinations are given, include a realistic day trip (or overnight note) for each.",
             json.dumps({
                 "destination": f"{d['name']}, {d.get('country', '')}",
                 "dates": [c["start_date"], c["end_date"]], "days": c["nights"] + 1,
@@ -410,6 +440,7 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
                 "hotel": {k: top_hotel.get(k) for k in ("name", "area")},
                 "weather_by_day": [f"{w['date']}: {w['condition']}, {w['temp_max_c']:.0f}C, {w['precip_mm']:.0f}mm"
                                    for w in weather.get("days", []) if w.get("temp_max_c") is not None],
+                "extra_destinations": c.get("extra_destinations") or [],
                 "nearby_sights": [s["name"] for s in sights[:15]],
                 "web_research": [f"{r['title']}: {r['content'][:200]}" for r in research[:4]],
                 "traveller_feedback": feedback[-3:],
@@ -493,6 +524,7 @@ def _final_payload(state: TravelState) -> dict[str, Any]:
     best_flight = f["options"][f["recommended_index"]] if f.get("options") else None
     return {
         "destination": f"{d['name']}, {d.get('country', '')}",
+        "also_visiting": c.get("extra_destinations") or [],
         "trip": {k: c.get(k) for k in ("start_date", "end_date", "nights", "travelers", "hotel_style", "pace",
                                        "interests", "budget_total", "currency")},
         "origin": (state.get("origin_place") or {}).get("name"),
