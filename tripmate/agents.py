@@ -164,7 +164,8 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
                     break
         dest = place.model_dump() if place else None
     # Tidy extra places: capitalise, de-duplicate case-insensitively, drop the main destination.
-    seen = {(dest or {}).get("name", "").lower(), (constraints.get("destination") or "").lower()}
+    seen = {(dest or {}).get("name", "").lower(), (constraints.get("destination") or "").lower(),
+            (dest or {}).get("country", "").lower()}
     tidy = []
     for extra in constraints.get("extra_destinations") or []:
         name = extra.title() if extra.islower() else extra
