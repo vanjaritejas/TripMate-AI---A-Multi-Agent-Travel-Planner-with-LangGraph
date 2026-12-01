@@ -2,6 +2,10 @@
 
 **A multi-agent travel planner built with LangGraph.** Describe a trip in plain words; specialist agents research flights, hotels, weather and costs, build a day-by-day itinerary, and pause for your approval before writing the final plan.
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph)
+
+**Live demo:** coming soon. The public link will be added here once the app is deployed.
+
 - Web app (FastAPI + a plain HTML/JS front end) with live agent progress
 - Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
 - Revisions re-run only the agents your feedback affects
@@ -94,7 +98,7 @@ pytest -q
 
 ## Deploy
 
-**Render (recommended):** push this repo to GitHub, then in Render choose *New + → Blueprint* and select the repo. `render.yaml` creates the web service and a PostgreSQL database and wires `DATABASE_URL`. Add `GROQ_API_KEY`, `TAVILY_API_KEY` and `AVIATIONSTACK_API_KEY` when prompted.
+**Render (recommended):** click the *Deploy to Render* button above, or in Render choose *New + → Blueprint* and select the repo. `render.yaml` creates the web service and a PostgreSQL database and wires `DATABASE_URL`. Add `GROQ_API_KEY`, `TAVILY_API_KEY` and `AVIATIONSTACK_API_KEY` when prompted.
 
 **Any Docker host** (Railway, Fly.io, Cloud Run):
 
