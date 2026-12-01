@@ -155,7 +155,14 @@ def review_trip(thread_id: str, body: ReviewRequest, request: Request) -> Stream
 
 @app.get("/api/trips")
 def list_trips() -> list[dict[str, Any]]:
-    return store.list_trips()
+    trips = store.list_trips()
+    for t in trips:
+        if t["status"] == "blocked":  # saved before "needs_info" existed: recompute once and store it
+            fresh = _snapshot(t["thread_id"])["status"]
+            if fresh != "blocked":
+                store.update_trip(t["thread_id"], fresh)
+                t["status"] = fresh
+    return trips
 
 
 @app.get("/api/trips/{thread_id}")

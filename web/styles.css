@@ -254,6 +254,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .hero .lede { color: rgba(255,255,255,.85); position: relative; }
 .hero-art { position: absolute; right: 0; top: 0; height: 100%; width: min(560px, 55%); opacity: .75; pointer-events: none; }
 .hero .lede { max-width: 540px; }
+@media (max-width: 1180px) { .hero-art { opacity: .35; width: 45%; } }
+@media (max-width: 900px) { .hero-art { display: none; } }
 .ha-sun { fill: rgba(255,255,255,.08); }
 .ha-route { fill: none; stroke: rgba(255,255,255,.45); stroke-width: 2; stroke-dasharray: 2 8; stroke-linecap: round; }
 .ha-dot { fill: #fff; opacity: .7; }
