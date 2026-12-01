@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import uuid
 from collections import defaultdict, deque
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterator, Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.types import Command
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ from pydantic import BaseModel, Field
 from tripmate.config import settings
 from tripmate.graph import build_graph
 from tripmate.llm import llm_label
+from tripmate.pdf import build_trip_pdf
 from tripmate.persistence import Store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -158,6 +160,18 @@ def get_trip(thread_id: str) -> dict[str, Any]:
     return {**_snapshot(thread_id), "trip": trip}
 
 
+@app.get("/api/trips/{thread_id}/pdf")
+def trip_pdf(thread_id: str) -> Response:
+    if not store.get_trip(thread_id):
+        raise HTTPException(404, "Trip not found")
+    state = _snapshot(thread_id)["state"]
+    if not state.get("itinerary"):
+        raise HTTPException(409, "This trip has no plan yet")
+    name = re.sub(r"[^a-z0-9]+", "-", (state.get("destination_place") or {}).get("name", "trip").lower()).strip("-")
+    return Response(build_trip_pdf(state), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="tripmate-{name or "trip"}.pdf"'})
+
+
 @app.delete("/api/trips/{thread_id}")
 def delete_trip(thread_id: str) -> dict[str, bool]:
     if not store.get_trip(thread_id):
@@ -167,6 +181,15 @@ def delete_trip(thread_id: str) -> dict[str, bool]:
 
 
 # ----------------------------------------------------------------------- web UI
+@app.middleware("http")
+async def revalidate_web_files(request: Request, call_next):
+    """Browsers re-check the page and its JS/CSS, so a new deploy shows up without a hard refresh."""
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
+
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 

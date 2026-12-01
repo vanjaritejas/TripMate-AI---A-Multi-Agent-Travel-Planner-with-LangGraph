@@ -1,0 +1,49 @@
+from tripmate.pdf import _summary_and_tips, build_trip_pdf, clean
+
+FINAL = """# Paris getaway
+
+Spend four relaxed nights in the City of Light with **museums** and long dinners by the Seine.
+
+## Flights
+No departure city was given, so flights were not included.
+
+## Before you go
+- Buy a Navigo Easy card for the metro.
+- Tipping is optional; round up for good service.
+1. Pack layers → evenings are cold.
+"""
+
+STATE = {
+    "constraints": {"start_date": "2026-12-31", "end_date": "2027-01-04", "nights": 4, "travelers": 2,
+                    "hotel_style": "mid", "pace": "relaxed", "extra_destinations": ["Versailles"]},
+    "destination_place": {"name": "Paris", "country": "France"},
+    "assumptions": ["No departure city given — flights skipped."],
+    "hotel_results": {"nights": 4, "recommended_index": 0, "options": [
+        {"name": "Hôtel Lutetia ★★★★★", "area": "Saint-Germain", "price_per_night": 520, "total": 2080}]},
+    "weather": {"summary": "Cold.", "days": [{"date": "2026-12-31", "condition": "Overcast", "temp_max_c": 4,
+                                              "temp_min_c": -2, "precip_mm": 0}]},
+    "itinerary": {"overview": "Four calm days.", "days": [
+        {"day": 1, "date": "2026-12-31", "title": "Arrival & Seine walk", "morning": "Check‑in",
+         "afternoon": "Louvre <b>timed</b> entry", "evening": "Dinner \U0001F37D at Le Comptoir", "tip": ""}]},
+    "budget": {"lines": [{"category": "Accommodation", "amount": 2080}], "total_usd": 2300, "per_person_usd": 1150,
+               "status": "no_budget", "suggestions": []},
+    "final_response": FINAL,
+}
+
+
+def test_summary_and_tips_parsed():
+    summary, tips = _summary_and_tips(FINAL)
+    assert summary.startswith("Spend four relaxed nights")
+    assert tips[0].startswith("Buy a Navigo") and len(tips) == 3
+
+
+def test_clean_escapes_and_drops_unsupported_glyphs():
+    out = clean("A <script> & **bold** → \U0001F37D 3–4★")
+    assert "&lt;script&gt;" in out and "<b>bold</b>" in out and "-&gt;" in out
+    assert "\U0001F37D" not in out and "3–4-star" in out
+    assert clean("Lutetia \u2605\u2605\u2605\u2605\u2605") == "Lutetia 5-star"
+
+
+def test_pdf_builds_without_flights():
+    pdf = build_trip_pdf(STATE)
+    assert pdf.startswith(b"%PDF") and len(pdf) > 3000
