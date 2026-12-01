@@ -30,7 +30,10 @@ def guardrail_node(state: TravelState) -> dict[str, Any]:
     query = state["user_query"]
     result = check_request(query)  # hard rules always run first
     calls = 0
-    if result.allowed and llm.get_llm() is not None:
+    # The keyword-based off-topic rule is only a fallback: when a model is available it decides,
+    # so requests like "see the Eiffel Tower with the kids" are not rejected for missing travel words.
+    deferred = result.category == "off_topic" and llm.get_llm() is not None
+    if (result.allowed or deferred) and llm.get_llm() is not None:
         verdict = llm.structured(
             GuardrailResult,
             "You are the input guardrail for a travel-planning assistant. Allow any genuine request to plan "
@@ -40,7 +43,9 @@ def guardrail_node(state: TravelState) -> dict[str, Any]:
             query,
         )
         calls = 1
-        if verdict is not None and not verdict.allowed and verdict.category != "missing_info":
+        if verdict is not None and deferred:
+            result = verdict if not verdict.allowed else GuardrailResult(allowed=True, category="ok")
+        elif verdict is not None and not verdict.allowed and verdict.category != "missing_info":
             result = verdict
     update: dict[str, Any] = {
         "guardrail": result.model_dump(),
