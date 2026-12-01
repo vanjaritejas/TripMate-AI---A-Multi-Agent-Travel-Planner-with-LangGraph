@@ -657,3 +657,22 @@ function initSearchCard() {
   });
 }
 document.addEventListener("DOMContentLoaded", initSearchCard);
+
+// ------------------------------------------------------------------ theme (light by default)
+function applyTheme(t) {
+  const dark = t === "dark";
+  if (dark) document.documentElement.dataset.theme = "dark"; else delete document.documentElement.dataset.theme;
+  const b = $("themeBtn");
+  if (b) {
+    b.textContent = dark ? "☀️" : "🌙";
+    b.title = b.ariaLabel = dark ? "Switch to light mode" : "Switch to dark mode";
+  }
+}
+document.addEventListener("DOMContentLoaded", () => {
+  applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+  $("themeBtn")?.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem("tripmate-theme", next); } catch { /* private mode */ }
+  });
+});
