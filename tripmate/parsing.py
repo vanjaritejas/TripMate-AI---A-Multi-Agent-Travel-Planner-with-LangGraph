@@ -174,6 +174,13 @@ def extract_travelers(q: str) -> Optional[int]:
     m = re.search(r"family of (\d{1,2})", q, re.I)
     if m:
         return int(m.group(1))
+    words = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+    m = re.search(r"\b(\d|" + "|".join(words) + r")\s+(?:young\s+|little\s+)?(?:kids?|children|child|sons?|"
+                  r"daughters?|teens?|teenagers?|boys?|girls?)\b", q, re.I)
+    if m:
+        kids = int(m.group(1)) if m.group(1).isdigit() else words[m.group(1).lower()]
+        pair = re.search(r"\b(we|our|us|my (wife|husband|partner)|couple)\b", q, re.I)
+        return kids + (2 if pair else 1)
     if re.search(r"\b(couple|my (wife|husband|partner|girlfriend|boyfriend|fianc[eé]e?)|honeymoon|two of us)\b", q, re.I):
         return 2
     if re.search(r"\b(solo|alone|by myself|just me)\b", q, re.I):
