@@ -31,8 +31,34 @@ def booking_link(city: str, check_in: str, check_out: str, travelers: int) -> st
     )
 
 
+def _requested_hotel(name: str, city: str, check_in: str, check_out: str, travelers: int,
+                     fallback_price: float) -> tuple[dict[str, Any], int]:
+    """Details for a hotel the traveller named. Returns (option, llm_calls)."""
+    link = booking_link(f"{name}, {city}", check_in, check_out, travelers)
+    option = {"name": name, "area": "", "price_per_night": fallback_price, "rating_note": "",
+              "why": "The hotel you asked for.", "url": link}
+    results = tavily_search(f"{name} {city} hotel location nightly rate reviews", max_results=4)
+    if not results:
+        option["rating_note"] = "Price is an estimate for this hotel's category."
+        return option, 0
+    found: Optional[HotelOption] = llm.structured(
+        HotelOption,
+        f"Extract details for the hotel '{name}' in {city} from the search results: its exact name, area or "
+        "neighbourhood, a realistic USD price per night (estimate from its class if not stated), and one "
+        "sentence on what it is like. If the results show the hotel doesn't exist or has closed or been "
+        "renamed, say so in 'why'.",
+        "\n\n".join(f"[{r['title']}]({r['url']})\n{r['content']}" for r in results),
+    )
+    if found:
+        option.update({k: v for k, v in found.model_dump().items() if v not in (None, "", 0)})
+        option["why"] = "The hotel you asked for. " + (found.why or "")
+        option["url"] = link  # booking search for this hotel, not the article
+    return option, 1
+
+
 def search_hotels(
-    destination: dict, check_in: str, check_out: str, nights: int, travelers: int, style: str, interests: list[str]
+    destination: dict, check_in: str, check_out: str, nights: int, travelers: int, style: str, interests: list[str],
+    preferred: Optional[str] = None,
 ) -> dict[str, Any]:
     rooms = max(1, (travelers + 1) // 2)
     base_night, _ = cost_level(destination)
@@ -75,6 +101,18 @@ def search_hotels(
         ]
         hotels.sort(key=lambda h: h["why"] != "Matches your requested style.")
 
+    if preferred:
+        key = preferred.lower().replace("hotel", "").strip()
+        match = next((h for h in hotels if key and key in h["name"].lower()), None)
+        if match:
+            hotels.remove(match)
+            match["why"] = "The hotel you asked for. " + match.get("why", "")
+        else:
+            match, extra_calls = _requested_hotel(preferred, city, check_in, check_out, travelers,
+                                                  base_night * STYLE_MULTIPLIER["luxury"])
+            calls += extra_calls
+        hotels = [match] + hotels[:4]
+
     for h in hotels:
         h["price_per_night"] = float(h.get("price_per_night") or tier_price)
         h["total"] = round(h["price_per_night"] * nights * rooms)
@@ -83,6 +121,7 @@ def search_hotels(
     return {
         "check_in": check_in, "check_out": check_out, "nights": nights, "rooms": rooms, "style": style,
         "options": hotels, "recommended_index": 0, "search_link": link, "source": source,
+        "requested": preferred,
         "note": "Prices are estimates per room per night in USD; confirm on the booking site.",
         "_llm_calls": calls,
     }

@@ -213,7 +213,7 @@ function applyStatus(snap) {
   const s = snap.state || {};
   current.state = s;
   renderAll(s);
-  const blocked = snap.status === "blocked";
+  const blocked = snap.status === "blocked" || snap.status === "needs_info";
   $("notice").classList.toggle("hidden", !blocked);
   if (blocked) showNotice(s.final_response || s.guardrail?.reason, s.guardrail?.category === "missing_info" ? "" : "blocked");
   $("review").classList.toggle("hidden", snap.status !== "awaiting_review");
@@ -238,7 +238,7 @@ function onNode(evt) {
   Object.assign(current.state, data);
   const blocked = data.guardrail && data.guardrail.allowed === false;
   setNode(node, blocked ? "blocked" : "done");
-  if (blocked) { $("pipelineStatus").textContent = "Stopped"; return; }
+  if (blocked) { $("pipelineStatus").textContent = data.guardrail.category === "missing_info" ? "Needs more info" : "Stopped"; return; }
   const sel = current.state.selected_agents || [];
   if (node === "guardrail") setNode("supervisor", "running");
   if (node === "supervisor") {
@@ -357,7 +357,7 @@ async function openTrip(id) {
     addLog(snap.state.trace);
     const done = new Set((snap.state.trace || []).map((t) => t.agent));
     NODES.forEach(([k]) => setNode(k, done.has(k) ? "done" : null));
-    $("pipelineStatus").textContent = { completed: "Plan approved ✓", awaiting_review: "Waiting for your review", blocked: "Stopped", running: "Interrupted — start again", error: "Failed" }[snap.status] || "";
+    $("pipelineStatus").textContent = { completed: "Plan approved ✓", awaiting_review: "Waiting for your review", blocked: "Stopped", needs_info: "Needs more info — edit your request above", running: "Interrupted — start again", error: "Failed" }[snap.status] || "";
     applyStatus(snap);
     highlightTrip();
     closeSidebar();
@@ -384,7 +384,7 @@ async function loadTrips() {
     const trips = await (await fetch("/api/trips")).json();
     const list = $("tripList");
     if (!trips.length) { list.innerHTML = '<li class="muted small">No trips yet.</li>'; return; }
-    const label = { completed: "Approved", awaiting_review: "Needs review", blocked: "Blocked", running: "Running", error: "Error" };
+    const label = { completed: "Approved", awaiting_review: "Needs review", needs_info: "Needs info", blocked: "Blocked", running: "Running", error: "Error" };
     list.innerHTML = trips.map((t) => `
       <li class="trip-item" data-id="${esc(t.thread_id)}">
         <div class="t-main">

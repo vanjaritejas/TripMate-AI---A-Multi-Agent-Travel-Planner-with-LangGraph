@@ -61,7 +61,8 @@ def _snapshot(thread_id: str) -> dict[str, Any]:
     values = snap.values or {}
     pending = [i.value for t in snap.tasks for i in (t.interrupts or [])]
     status = "awaiting_review" if pending else (
-        "blocked" if values.get("guardrail") and not values["guardrail"].get("allowed") else
+        ("needs_info" if values["guardrail"].get("category") == "missing_info" else "blocked")
+        if values.get("guardrail") and not values["guardrail"].get("allowed") else
         "completed" if values.get("final_response") else "running")
     return {"thread_id": thread_id, "status": status, "pending_review": pending[0] if pending else None,
             "state": {k: values.get(k) for k in STATE_KEYS}}

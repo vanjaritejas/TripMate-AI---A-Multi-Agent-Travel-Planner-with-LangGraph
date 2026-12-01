@@ -86,7 +86,7 @@ button { font: inherit; color: inherit; }
 .trip-item .t-del { opacity: 0; font-size: 13px; color: var(--muted); }
 .trip-item:hover .t-del { opacity: 1; }
 .status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; background: var(--muted); vertical-align: 1px; }
-.status-dot.completed { background: var(--ok); } .status-dot.awaiting_review { background: var(--warn); }
+.status-dot.completed { background: var(--ok); } .status-dot.awaiting_review, .status-dot.needs_info { background: var(--warn); }
 .status-dot.blocked, .status-dot.error { background: var(--danger); } .status-dot.running { background: var(--accent); }
 .sidebar-foot { margin-top: auto; padding: 12px 8px 0; }
 
