@@ -111,7 +111,8 @@ def extract_extra_destinations(q: str, destination: Optional[str]) -> list[str]:
             break
         place = _clean_place(m.group(1))
         if not place or re.search(r"\b(?:" + "|".join(["hotel", "flight", "back", "return", "stay", "budget", "food",
-                                                         "museum", "beach", "my", "our", "kids", "family"]) + r")",
+                                                         "museum", "beach", "my", "our", "kids", "family", "date", "trip",
+                                                         "travel", "pace", "interest", "night", "day", "week"]) + r")",
                                   place, re.I) or place.lower() in MONTHS:
             break
         extras.append(place)
@@ -120,9 +121,9 @@ def extract_extra_destinations(q: str, destination: Optional[str]) -> list[str]:
 
 
 def extract_origin(q: str) -> Optional[str]:
-    m = re.search(r"\bfrom\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, q, re.I)
+    m = re.search(r"\bfrom\s+([A-Za-z][A-Za-z .'-]+?)(?=\s+to\b)|\bfrom\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, q, re.I)
     if m:
-        place = _clean_place(m.group(1))
+        place = _clean_place(m.group(1) or m.group(2))
         if place and place.lower() not in MONTHS and not re.match(r"\d", place):
             return place
     return None
