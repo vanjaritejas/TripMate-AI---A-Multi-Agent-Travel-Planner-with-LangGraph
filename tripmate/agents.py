@@ -391,6 +391,7 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
     if llm.get_llm() is not None:
         weather = state.get("weather") or {}
         feedback = state.get("feedback") or []
+        top_hotel = ((state.get("hotel_results") or {}).get("options") or [{}])[0]
         plan = llm.structured(
             ItineraryPlan,
             "You are an expert local travel planner. Build a realistic day-by-day itinerary. Day 1 is arrival "
@@ -401,13 +402,15 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
                 "dates": [c["start_date"], c["end_date"]], "days": c["nights"] + 1,
                 "travelers": c["travelers"], "interests": c.get("interests"), "pace": c["pace"],
                 "hotel_style": c["hotel_style"], "notes": c.get("notes"),
-                "hotel": ((state.get("hotel_results") or {}).get("options") or [{}])[0],
-                "weather_by_day": [{k: w[k] for k in ("date", "condition", "temp_max_c", "precip_mm")}
-                                   for w in weather.get("days", [])],
-                "nearby_sights": [s["name"] for s in sights],
-                "web_research": [{"title": r["title"], "snippet": r["content"][:300]} for r in research],
-                "traveller_feedback": feedback,
-                "previous_itinerary": (state.get("itinerary") or {}).get("days") if feedback else None,
+                "hotel": {k: top_hotel.get(k) for k in ("name", "area")},
+                "weather_by_day": [f"{w['date']}: {w['condition']}, {w['temp_max_c']:.0f}C, {w['precip_mm']:.0f}mm"
+                                   for w in weather.get("days", []) if w.get("temp_max_c") is not None],
+                "nearby_sights": [s["name"] for s in sights[:15]],
+                "web_research": [f"{r['title']}: {r['content'][:200]}" for r in research[:4]],
+                "traveller_feedback": feedback[-3:],
+                "previous_itinerary": [f"Day {x['day']}: {x['title']} | {x['morning']} | {x['afternoon']} | "
+                                       f"{x['evening']}" for x in (state.get("itinerary") or {}).get("days", [])]
+                                      if feedback else None,
             }, default=str),
         )
         calls = 1
@@ -477,20 +480,43 @@ def _fallback_final(state: TravelState) -> str:
     return "\n".join(out)
 
 
+def _final_payload(state: TravelState) -> dict[str, Any]:
+    """Only what the write-up needs, kept small to stay inside free-tier request limits."""
+    c, d = state["constraints"], state["destination_place"]
+    f, h = state.get("flight_results") or {}, state.get("hotel_results") or {}
+    w, b, it = state.get("weather") or {}, state.get("budget") or {}, state.get("itinerary") or {}
+    best_flight = f["options"][f["recommended_index"]] if f.get("options") else None
+    return {
+        "destination": f"{d['name']}, {d.get('country', '')}",
+        "trip": {k: c.get(k) for k in ("start_date", "end_date", "nights", "travelers", "hotel_style", "pace",
+                                       "interests", "budget_total", "currency")},
+        "origin": (state.get("origin_place") or {}).get("name"),
+        "assumptions": state.get("assumptions") or [],
+        "flight": best_flight and {k: best_flight.get(k) for k in ("label", "duration_hours", "price_total",
+                                                                   "airline", "flight_number", "booking_link")},
+        "hotels": [{k: o.get(k) for k in ("name", "area", "price_per_night", "total", "url")}
+                   for o in (h.get("options") or [])[:2]],
+        "weather": {"summary": w.get("summary"), "alerts": (w.get("alerts") or [])[:3]},
+        "budget": {k: b.get(k) for k in ("total_usd", "per_person_usd", "budget_usd", "status", "suggestions")},
+        "budget_lines": [f"{x['category']}: ${x['amount']}" for x in b.get("lines", [])],
+        "overview": it.get("overview"),
+        "days": [f"Day {x['day']} ({x['date']}) {x['title']}: morning {x['morning']}; afternoon {x['afternoon']}; "
+                 f"evening {x['evening']}" for x in it.get("days", [])],
+    }
+
+
 def final_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     calls = 0
     text = None
     if llm.get_llm() is not None:
-        payload = {k: state.get(k) for k in ("constraints", "assumptions", "flight_results", "hotel_results",
-                                             "weather", "budget", "itinerary")}
-        payload["destination"] = state.get("destination_place")
+        payload = _final_payload(state)
         text = llm.text(
             "You are TripMate. Write the final, approved travel plan in Markdown for the traveller: a title, a "
             "one-paragraph summary, then sections Flights, Stay, Weather, Day-by-day, Budget, and Before you go "
             "(3-5 practical tips: visas, transit cards, tipping, packing). Use only the provided data; keep "
             "estimates labelled as estimates and keep links. Be warm and concise.",
-            json.dumps(payload, default=str)[:24000],
+            json.dumps(payload, default=str),
         )
         calls = 1
     text = text or _fallback_final(state)
