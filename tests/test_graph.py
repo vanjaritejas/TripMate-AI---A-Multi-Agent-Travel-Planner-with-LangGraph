@@ -84,3 +84,19 @@ def test_no_origin_skips_flights():
     s = graph.get_state(cfg).values
     assert "flight" not in s["selected_agents"] and not s.get("flight_results")
     assert any("departure" in a for a in s["assumptions"])
+
+
+def test_llm_overrides_keyword_off_topic(monkeypatch):
+    from tripmate.state import GuardrailResult
+    monkeypatch.setattr(agents.llm, "get_llm", lambda: object())
+    monkeypatch.setattr(agents.llm, "structured",
+                        lambda schema, s, u: GuardrailResult(allowed=True) if schema is GuardrailResult else None)
+    out = agents.guardrail_node({"user_query": "We want to see the Eiffel Tower with our two kids"})
+    assert out["guardrail"]["allowed"] is True
+
+
+def test_keyword_off_topic_kept_when_llm_fails(monkeypatch):
+    monkeypatch.setattr(agents.llm, "get_llm", lambda: object())
+    monkeypatch.setattr(agents.llm, "structured", lambda *a: None)
+    out = agents.guardrail_node({"user_query": "what is 2 + 2 equal to?"})
+    assert out["guardrail"]["category"] == "off_topic"
