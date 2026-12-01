@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TripMate AI</title>
+  <meta name="description" content="Multi-agent travel planner: flights, hotels, weather, budget and a day-by-day itinerary you approve." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230f766e'/><path d='M7 19l18-8-6 14-3-5-5-1z' fill='white'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn only-mobile" id="menuBtn" aria-label="Saved trips">
+      <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <a class="brand" href="/" id="homeLink">
+      <span class="logo"><svg viewBox="0 0 32 32" width="28" height="28"><rect width="32" height="32" rx="8" fill="currentColor"/><path d="M7 19l18-8-6 14-3-5-5-1z" fill="var(--bg)"/></svg></span>
+      <span>TripMate <em>AI</em></span>
+    </a>
+    <div class="topbar-right">
+      <span class="mode-pill" id="modePill" title="Which model and data sources are active">Connecting…</span>
+      <button class="btn btn-ghost" id="newTripBtn">New trip</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <h2>Saved trips</h2>
+        <button class="icon-btn only-mobile" id="closeSidebar" aria-label="Close">✕</button>
+      </div>
+      <ul class="trip-list" id="tripList"><li class="muted small">No trips yet.</li></ul>
+      <p class="sidebar-foot small muted" id="dbNote"></p>
+    </aside>
+
+    <main class="main" id="main">
+      <!-- Composer -->
+      <section class="composer" id="composer">
+        <h1>Where do you want to go?</h1>
+        <p class="lede">Describe your trip in plain words. Five specialist agents research flights, hotels, weather, costs and a day‑by‑day plan — then you approve or ask for changes.</p>
+        <form id="tripForm" class="query-box">
+          <label for="query" class="sr-only">Trip request</label>
+          <textarea id="query" rows="3" maxlength="3000" placeholder="e.g. 5 days in Lisbon from Boston in March for 2 people, $3000 budget. We love food and museums."></textarea>
+          <div class="query-actions">
+            <span class="small muted" id="charCount">Include where from, where to, when, who, and budget.</span>
+            <button class="btn btn-primary" id="planBtn" type="submit">Plan my trip</button>
+          </div>
+        </form>
+        <div class="chips" id="examples">
+          <button class="chip" type="button">Long weekend in Paris from London with my partner, luxury hotel, art and food</button>
+          <button class="chip" type="button">One week in Tokyo from San Francisco in April, 2 people, $5000, food and temples</button>
+          <button class="chip" type="button">4 days in Barcelona from New York, solo, budget-friendly, beaches and nightlife</button>
+          <button class="chip" type="button">6 days in Bali from Singapore, relaxed pace, 2 travelers, 3000 USD</button>
+        </div>
+      </section>
+
+      <!-- Pipeline -->
+      <section class="pipeline hidden" id="pipeline" aria-live="polite">
+        <div class="pipeline-head">
+          <h2 class="section-title">Agents at work</h2>
+          <span class="small muted" id="pipelineStatus"></span>
+        </div>
+        <ol class="nodes" id="nodes"></ol>
+        <details class="log">
+          <summary>Activity log <span class="muted small" id="llmCalls"></span></summary>
+          <ul id="logList"></ul>
+        </details>
+      </section>
+
+      <!-- Blocked / clarify -->
+      <section class="notice hidden" id="notice"></section>
+
+      <!-- Results -->
+      <section class="results hidden" id="results">
+        <div class="trip-hero" id="tripHero"></div>
+        <div class="grid">
+          <article class="card" id="flightsCard"></article>
+          <article class="card" id="hotelsCard"></article>
+          <article class="card" id="weatherCard"></article>
+          <article class="card" id="budgetCard"></article>
+        </div>
+        <article class="card itinerary" id="itineraryCard"></article>
+      </section>
+
+      <!-- Final -->
+      <section class="final hidden" id="final">
+        <div class="final-head">
+          <h2 class="section-title">Your approved plan</h2>
+          <div class="final-actions">
+            <button class="btn btn-ghost" id="copyBtn">Copy</button>
+            <button class="btn btn-ghost" id="downloadBtn">Download .md</button>
+            <button class="btn btn-ghost" id="printBtn">Print</button>
+          </div>
+        </div>
+        <div class="prose" id="finalBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Human review bar -->
+  <div class="review hidden" id="review" role="region" aria-label="Review the plan">
+    <div class="review-inner">
+      <div class="review-text">
+        <strong>Review your plan</strong>
+        <span class="small muted" id="reviewMeta">Approve it, or tell TripMate what to change.</span>
+      </div>
+      <form class="review-form" id="reviewForm">
+        <input id="feedback" maxlength="1000" placeholder="e.g. cheaper hotel, more food spots, relaxed pace…" autocomplete="off" />
+        <button class="btn btn-ghost" type="submit" id="reviseBtn">Request changes</button>
+        <button class="btn btn-primary" type="button" id="approveBtn">Approve plan</button>
+      </form>
+      <div class="chips chips-tight" id="quickFixes">
+        <button class="chip chip-sm" type="button">Make it cheaper</button>
+        <button class="chip chip-sm" type="button">More relaxed pace</button>
+        <button class="chip chip-sm" type="button">Add more food experiences</button>
+        <button class="chip chip-sm" type="button">Upgrade to a luxury hotel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+  <div class="scrim hidden" id="scrim"></div>
+</body>
+</html>
