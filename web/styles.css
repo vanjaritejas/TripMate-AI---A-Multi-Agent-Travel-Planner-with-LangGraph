@@ -9,16 +9,6 @@
   --display: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #0a0f1c; --surface: #111827; --surface-2: #1a2334; --border: #263247; --text: #f1f5fb;
-    --muted: #a6b0c3; --accent: #60a5fa; --accent-strong: #93c5fd; --accent-soft: #15284a; --on-accent: #06142b;
-    --warn: #fbbf24; --warn-soft: #3a2b0c; --danger: #f87171; --danger-soft: #3b1518; --ok: #4ade80; --ok-soft: #10301d;
-    --c-flight: #60a5fa; --c-hotel: #2dd4bf; --c-weather: #fb923c; --c-budget: #a78bfa; --c-itin: #f472b6;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
-    color-scheme: dark;
-  }
-}
 :root[data-theme="dark"] {
     --bg: #0a0f1c; --surface: #111827; --surface-2: #1a2334; --border: #263247; --text: #f1f5fb;
     --muted: #a6b0c3; --accent: #60a5fa; --accent-strong: #93c5fd; --accent-soft: #15284a; --on-accent: #06142b;
@@ -372,3 +362,5 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 }
 .sf-field.disabled { opacity: .45; }
 .sf-field.disabled input { cursor: not-allowed; }
+
+.theme-btn { width: 38px; height: 38px; justify-content: center; border: 1px solid var(--border); border-radius: 10px; font-size: 17px; }
