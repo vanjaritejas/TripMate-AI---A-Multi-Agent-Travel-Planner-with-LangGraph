@@ -4,7 +4,8 @@
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph)
 
-**Live demo:** coming soon. The public link will be added here once the app is deployed.
+**Live demo: [tripmate-ai-wje7.onrender.com](https://tripmate-ai-wje7.onrender.com)**  
+_Hosted on Render's free plan: the first visit after a quiet period can take up to a minute to wake the server._
 
 - Web app (FastAPI + a plain HTML/JS front end) with live agent progress
 - Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
