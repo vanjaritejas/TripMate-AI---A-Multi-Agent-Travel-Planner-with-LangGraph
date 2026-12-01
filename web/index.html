@@ -40,23 +40,115 @@
     </aside>
 
     <main class="main" id="main">
-      <!-- Composer -->
+      <!-- Composer: hero with AI bar + structured search card -->
       <section class="composer" id="composer">
-        <h1>Where do you want to go?</h1>
-        <p class="lede">Describe your trip in plain words. Five specialist agents research flights, hotels, weather, costs and a day‑by‑day plan — then you approve or ask for changes.</p>
-        <form id="tripForm" class="query-box">
-          <label for="query" class="sr-only">Trip request</label>
-          <textarea id="query" rows="3" maxlength="3000" placeholder="e.g. 5 days in Lisbon from Boston in March for 2 people, $3000 budget. We love food and museums."></textarea>
-          <div class="query-actions">
-            <span class="small muted" id="charCount">Include where from, where to, when, who, and budget.</span>
-            <button class="btn btn-primary" id="planBtn" type="submit">Plan my trip</button>
+        <div class="hero">
+          <svg class="hero-art" viewBox="0 0 600 220" aria-hidden="true" preserveAspectRatio="xMaxYMid slice">
+            <circle cx="520" cy="40" r="90" class="ha-sun" />
+            <path d="M40 190 C 200 40, 380 40, 560 120" class="ha-route" />
+            <circle cx="40" cy="190" r="6" class="ha-dot" /><circle cx="560" cy="120" r="6" class="ha-dot" />
+            <g transform="translate(330 66) rotate(18)" class="ha-plane"><path d="M-18 0 L18 -2 L22 0 L18 2 Z M-2 -1 L-10 -14 L-5 -14 L8 -1 Z M-2 1 L-10 14 L-5 14 L8 1 Z M-16 -1 L-20 -7 L-17 -7 L-12 -1 Z M-16 1 L-20 7 L-17 7 L-12 1 Z" /></g>
+          </svg>
+          <h1>Where do you want to go?</h1>
+          <p class="lede">Five AI agents research flights, hotels, weather and costs, then build a day-by-day plan you approve.</p>
+          <form id="tripForm" class="ai-bar">
+            <span class="ai-badge">Ask TripMate AI</span>
+            <label for="query" class="sr-only">Describe your trip</label>
+            <textarea id="query" rows="1" maxlength="3000" placeholder="Describe your trip, e.g. 5 days in Lisbon from Boston in March, 2 people, $3000, food and museums"></textarea>
+            <button class="btn btn-ai" id="planBtn" type="submit"><span aria-hidden="true">✦</span> Plan with AI</button>
+          </form>
+        </div>
+
+        <form class="search-card" id="searchForm" autocomplete="off" novalidate>
+          <div class="trip-tabs" role="radiogroup" aria-label="Trip type">
+            <label class="trip-tab"><input type="radio" name="tripType" value="full" checked /><span>✈️ Flights + stay</span></label>
+            <label class="trip-tab"><input type="radio" name="tripType" value="stay" /><span>🏨 Stay only</span></label>
           </div>
+
+          <div class="sf-row">
+            <div class="sf-field sf-place" id="fromField">
+              <label for="fromInput">From</label>
+              <input id="fromInput" class="sf-big" placeholder="City" />
+              <span class="sf-sub" id="fromSub">Where you start</span>
+              <ul class="suggest hidden" id="fromList" role="listbox"></ul>
+            </div>
+            <button type="button" class="swap-btn" id="swapBtn" aria-label="Swap from and to">⇄</button>
+            <div class="sf-field sf-place">
+              <label for="toInput">To</label>
+              <input id="toInput" class="sf-big" placeholder="Destination" required />
+              <span class="sf-sub" id="toSub">City you'll stay in</span>
+              <ul class="suggest hidden" id="toList" role="listbox"></ul>
+            </div>
+            <div class="sf-field sf-datefield">
+              <label for="departInput">Depart</label>
+              <span class="sf-big sf-date-label" id="departLabel" aria-hidden="true">Pick a date</span>
+              <input id="departInput" type="date" class="sf-date-input" />
+              <span class="sf-sub" id="departSub"></span>
+            </div>
+            <div class="sf-field sf-datefield">
+              <label for="returnInput">Return</label>
+              <span class="sf-big sf-date-label" id="returnLabel" aria-hidden="true">Pick a date</span>
+              <input id="returnInput" type="date" class="sf-date-input" />
+              <span class="sf-sub" id="returnSub"></span>
+            </div>
+            <div class="sf-field sf-travellers">
+              <label for="travBtn">Travellers</label>
+              <button type="button" class="sf-big sf-trav-btn" id="travBtn" aria-haspopup="true" aria-expanded="false">2 Travellers</button>
+              <span class="sf-sub" id="travSub">2 adults</span>
+              <div class="trav-pop hidden" id="travPop">
+                <div class="stepper"><span>Adults<small>13+</small></span><button type="button" data-step="adults:-1" aria-label="Fewer adults">−</button><b id="adultsVal">2</b><button type="button" data-step="adults:1" aria-label="More adults">+</button></div>
+                <div class="stepper"><span>Children<small>2–12</small></span><button type="button" data-step="children:-1" aria-label="Fewer children">−</button><b id="childrenVal">0</b><button type="button" data-step="children:1" aria-label="More children">+</button></div>
+                <button type="button" class="btn btn-primary btn-sm" id="travDone">Done</button>
+              </div>
+            </div>
+            <button class="btn btn-primary sf-submit" type="submit" id="searchBtn">Plan trip</button>
+          </div>
+
+          <div class="sf-options">
+            <div class="opt-group" role="radiogroup" aria-label="Hotel style">
+              <span class="opt-label">Stay</span>
+              <label class="opt"><input type="radio" name="style" value="budget" /><span>Budget<small>Hostels & 2–3★</small></span></label>
+              <label class="opt"><input type="radio" name="style" value="mid" checked /><span>Mid-range<small>3–4★ hotels</small></span></label>
+              <label class="opt"><input type="radio" name="style" value="luxury" /><span>Luxury<small>4–5★ hotels</small></span></label>
+            </div>
+            <div class="opt-group" role="radiogroup" aria-label="Pace">
+              <span class="opt-label">Pace</span>
+              <label class="opt"><input type="radio" name="pace" value="relaxed" /><span>Relaxed</span></label>
+              <label class="opt"><input type="radio" name="pace" value="balanced" checked /><span>Balanced</span></label>
+              <label class="opt"><input type="radio" name="pace" value="packed" /><span>Packed</span></label>
+            </div>
+            <div class="opt-group">
+              <label class="opt-label" for="budgetInput">Budget</label>
+              <div class="budget-box">
+                <select id="currencyInput" aria-label="Currency"><option>USD</option><option>EUR</option><option>GBP</option><option>INR</option><option>CAD</option><option>AUD</option></select>
+                <input id="budgetInput" type="number" min="0" step="100" placeholder="Total (optional)" />
+              </div>
+            </div>
+          </div>
+          <div class="opt-group interests" aria-label="Interests">
+            <span class="opt-label">Into</span>
+            <label class="pill"><input type="checkbox" value="food" /><span>🍜 Food</span></label>
+            <label class="pill"><input type="checkbox" value="museums" /><span>🏛️ Museums</span></label>
+            <label class="pill"><input type="checkbox" value="history" /><span>🏰 History</span></label>
+            <label class="pill"><input type="checkbox" value="nature" /><span>🌲 Nature</span></label>
+            <label class="pill"><input type="checkbox" value="beaches" /><span>🏖️ Beaches</span></label>
+            <label class="pill"><input type="checkbox" value="nightlife" /><span>🌙 Nightlife</span></label>
+            <label class="pill"><input type="checkbox" value="shopping" /><span>🛍️ Shopping</span></label>
+            <label class="pill"><input type="checkbox" value="kids" /><span>🧸 Kid-friendly</span></label>
+          </div>
+          <p class="sf-error hidden" id="sfError" role="alert"></p>
         </form>
-        <div class="chips" id="examples">
-          <button class="chip" type="button">Long weekend in Paris from London with my partner, luxury hotel, art and food</button>
-          <button class="chip" type="button">One week in Tokyo from San Francisco in April, 2 people, $5000, food and temples</button>
-          <button class="chip" type="button">4 days in Barcelona from New York, solo, budget-friendly, beaches and nightlife</button>
-          <button class="chip" type="button">6 days in Bali from Singapore, relaxed pace, 2 travelers, 3000 USD</button>
+
+        <div class="popular" id="examples">
+          <h2 class="section-title">Popular trips</h2>
+          <div class="pop-grid">
+            <button type="button" class="pop-card" data-to="Lisbon" data-nights="4" data-interests="food,museums" style="--g1:#f97316;--g2:#e11d48"><span class="pop-emoji">🚋</span><b>Lisbon</b><small>Portugal · 4 nights · food & museums</small></button>
+            <button type="button" class="pop-card" data-to="Tokyo" data-nights="7" data-interests="food,history" style="--g1:#ec4899;--g2:#7c3aed"><span class="pop-emoji">🗼</span><b>Tokyo</b><small>Japan · 7 nights · food & temples</small></button>
+            <button type="button" class="pop-card" data-to="Paris" data-nights="3" data-interests="museums,food" data-style="luxury" style="--g1:#2563eb;--g2:#0ea5e9"><span class="pop-emoji">🥐</span><b>Paris</b><small>France · long weekend · art & food</small></button>
+            <button type="button" class="pop-card" data-to="Bali" data-nights="6" data-interests="beaches,nature" data-pace="relaxed" style="--g1:#10b981;--g2:#0d9488"><span class="pop-emoji">🌴</span><b>Bali</b><small>Indonesia · 6 nights · beaches</small></button>
+            <button type="button" class="pop-card" data-to="Las Vegas" data-nights="3" data-interests="nightlife,shopping" style="--g1:#f59e0b;--g2:#dc2626"><span class="pop-emoji">🎰</span><b>Las Vegas</b><small>USA · 3 nights · shows & nightlife</small></button>
+            <button type="button" class="pop-card" data-to="Reykjavik" data-nights="5" data-interests="nature" style="--g1:#0ea5e9;--g2:#4f46e5"><span class="pop-emoji">🌋</span><b>Reykjavik</b><small>Iceland · 5 nights · nature</small></button>
+          </div>
         </div>
       </section>
 

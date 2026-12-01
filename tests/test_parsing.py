@@ -88,3 +88,15 @@ def test_split_places():
 def test_extra_destinations(query, dest, extras):
     c = parse_request(query, TODAY)
     assert c["destination"] == dest and c["extra_destinations"] == extras
+
+
+def test_search_form_query():
+    q = ("Round trip from Boston to Lisbon (Portugal), dates 2026-12-31 to 2027-01-04, for 3 travellers "
+         "(2 adults and 1 children), luxury hotel, relaxed pace, total budget 4000 EUR, interests: food, beaches.")
+    c = parse_request(q, TODAY)
+    assert (c["origin"], c["destination"], c["extra_destinations"]) == ("Boston", "Lisbon", [])
+    assert (c["start_date"], c["end_date"], c["travelers"]) == ("2026-12-31", "2027-01-04", 3)
+    assert (c["hotel_style"], c["pace"], c["budget_total"], c["currency"]) == ("luxury", "relaxed", 4000, "EUR")
+    assert {"food", "beaches"} <= set(c["interests"])
+    stay = parse_request("Trip to Tokyo (Japan), dates 2027-04-02 to 2027-04-09, for 2 travellers, mid-range hotel.", TODAY)
+    assert (stay["origin"], stay["destination"], stay["extra_destinations"]) == (None, "Tokyo", [])

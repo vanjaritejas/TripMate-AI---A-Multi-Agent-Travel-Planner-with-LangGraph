@@ -303,9 +303,10 @@ async function streamRequest(url, body) {
 
 function setBusy(b) {
   $("planBtn").disabled = b;
+  if ($("searchBtn")) $("searchBtn").disabled = b;
   $("approveBtn").disabled = b;
   $("reviseBtn").disabled = b;
-  $("planBtn").textContent = b ? "Planning…" : "Plan my trip";
+  $("planBtn").innerHTML = b ? "Planning…" : '<span aria-hidden="true">✦</span> Plan with AI';
   if (b) $("review").classList.add("hidden");
 }
 
@@ -412,9 +413,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (q.length < 8) { toast("Describe your trip in a few more words."); return; }
     startTrip(q);
   });
-  $("query")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("tripForm").requestSubmit();
-  });
   $("examples")?.addEventListener("click", (e) => {
     const chip = e.target.closest(".chip");
     if (chip) { $("query").value = chip.textContent; $("query").focus(); }
@@ -474,3 +472,188 @@ document.addEventListener("DOMContentLoaded", async () => {
   const m = location.pathname.match(/^\/trip\/([\w-]+)/);
   if (m) openTrip(m[1]);
 });
+
+// ------------------------------------------------------------------ search card
+const sf = { adults: 2, children: 0, place: { from: null, to: null } };
+const isoDay = (d) => d.toISOString().slice(0, 10);
+const addDays = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return isoDay(d); };
+const nightsBetween = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
+
+function sfDates() {
+  const dep = $("departInput").value, ret = $("returnInput").value;
+  const big = (iso) => { if (!iso) return "Pick a date"; const d = new Date(iso + "T12:00:00");
+    return `${d.getDate()} ${d.toLocaleDateString("en", { month: "short" })} '${String(d.getFullYear()).slice(2)}`; };
+  $("departLabel").textContent = big(dep);
+  $("returnLabel").textContent = big(ret);
+  $("departSub").textContent = dep ? fmtDate(dep, { weekday: "long" }) : "";
+  const n = dep && ret ? nightsBetween(dep, ret) : 0;
+  $("returnSub").textContent = n > 0 ? `${n} night${n > 1 ? "s" : ""}` : (ret ? "Before departure" : "");
+  if (dep) $("returnInput").min = addDays(dep, 1);
+}
+
+function sfTravellers() {
+  const total = sf.adults + sf.children;
+  $("adultsVal").textContent = sf.adults;
+  $("childrenVal").textContent = sf.children;
+  $("travBtn").textContent = `${total} Traveller${total > 1 ? "s" : ""}`;
+  $("travSub").textContent = `${sf.adults} adult${sf.adults > 1 ? "s" : ""}` + (sf.children ? `, ${sf.children} child${sf.children > 1 ? "ren" : ""}` : "");
+}
+
+function sfTripType() {
+  const stay = document.querySelector('input[name="tripType"]:checked').value === "stay";
+  $("fromField").classList.toggle("disabled", stay);
+  $("fromInput").disabled = stay;
+  $("swapBtn").disabled = stay;
+  $("fromSub").textContent = stay ? "Not needed — no flights" : (sf.place.from ? placeSub(sf.place.from) : "Where you start");
+}
+
+const placeSub = (p) => [p.iata, p.region && p.region !== p.name ? p.region : "", p.country].filter(Boolean).join(" · ");
+
+function setupSuggest(key) {
+  const input = $(key + "Input"), list = $(key + "List"), sub = $(key + "Sub");
+  let timer = null, items = [], active = -1, seq = 0;
+  const close = () => { list.classList.add("hidden"); active = -1; };
+  const choose = (p) => {
+    sf.place[key] = p;
+    input.value = p.name;
+    sub.textContent = placeSub(p);
+    close();
+    if (key === "from") $("toInput").focus();
+    else if (!$("departInput").value) $("departInput").focus();
+  };
+  const render = () => {
+    list.innerHTML = items.map((p, i) => `<li role="option" data-i="${i}" class="${i === active ? "active" : ""}">
+      <span class="s-main"><b>${esc(p.name)}</b><small>${esc([p.region, p.country].filter(Boolean).join(", "))}</small></span>
+      ${p.iata ? `<span class="s-code">${esc(p.iata)}</span>` : ""}</li>`).join("");
+    list.classList.toggle("hidden", !items.length);
+  };
+  input.addEventListener("input", () => {
+    sf.place[key] = null;
+    sub.textContent = key === "to" ? "City you'll stay in" : "Where you start";
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { items = []; render(); return; }
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      try {
+        const res = await (await fetch("/api/places?q=" + encodeURIComponent(q))).json();
+        if (mine === seq) { items = res; active = -1; render(); }
+      } catch { /* offline: free text still works */ }
+    }, 220);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (list.classList.contains("hidden")) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = (active + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      render();
+    } else if (e.key === "Enter" && active >= 0) { e.preventDefault(); choose(items[active]); }
+    else if (e.key === "Escape") close();
+  });
+  list.addEventListener("mousedown", (e) => {
+    const li = e.target.closest("li");
+    if (li) { e.preventDefault(); choose(items[+li.dataset.i]); }
+  });
+  input.addEventListener("blur", () => setTimeout(close, 120));
+}
+
+function buildQuery() {
+  const stay = document.querySelector('input[name="tripType"]:checked').value === "stay";
+  const from = $("fromInput").value.trim(), to = $("toInput").value.trim();
+  const dep = $("departInput").value, ret = $("returnInput").value;
+  if (!to) return { error: "Choose a destination." };
+  if (!stay && !from) return { error: "Add where you're starting from, or switch to Stay only." };
+  if (!dep || !ret) return { error: "Pick both dates." };
+  if (nightsBetween(dep, ret) < 1) return { error: "The return date must be after the departure date." };
+  if (nightsBetween(dep, ret) > 21) return { error: "Trips can be up to 21 nights." };
+  const style = document.querySelector('input[name="style"]:checked').value;
+  const pace = document.querySelector('input[name="pace"]:checked').value;
+  const interests = [...document.querySelectorAll(".interests input:checked")].map((i) => i.value);
+  const budget = Number($("budgetInput").value);
+  const total = sf.adults + sf.children;
+  const toName = sf.place.to ? `${sf.place.to.name} (${sf.place.to.country})` : to;
+  const parts = [
+    stay ? `Trip to ${toName}` : `Round trip from ${sf.place.from ? sf.place.from.name : from} to ${toName}`,
+    `dates ${dep} to ${ret}`,
+    `for ${total} travellers` + (sf.children ? ` (${sf.adults} adults and ${sf.children} children)` : ""),
+    { budget: "budget-friendly hotel", mid: "mid-range hotel", luxury: "luxury hotel" }[style],
+    `${pace} pace`,
+  ];
+  if (budget > 0) parts.push(`total budget ${budget} ${$("currencyInput").value}`);
+  if (interests.length) parts.push(`interests: ${interests.join(", ")}`);
+  return { query: parts.join(", ") + "." };
+}
+
+function initSearchCard() {
+  if (!$("searchForm")) return;
+  const dep = addDays(isoDay(new Date()), 30);
+  $("departInput").value = dep;
+  $("departInput").min = isoDay(new Date());
+  $("returnInput").value = addDays(dep, 4);
+  sfDates();
+  sfTravellers();
+  setupSuggest("from");
+  setupSuggest("to");
+  $("departInput").addEventListener("change", () => {
+    const d = $("departInput").value, r = $("returnInput").value;
+    if (d && (!r || nightsBetween(d, r) < 1)) $("returnInput").value = addDays(d, 4);
+    sfDates();
+  });
+  $("returnInput").addEventListener("change", sfDates);
+  document.querySelectorAll(".sf-datefield").forEach((f) => f.addEventListener("click", (e) => {
+    const input = f.querySelector("input");
+    if (e.target !== input) { try { input.showPicker(); } catch { input.focus(); } }
+  }));
+  document.querySelectorAll('input[name="tripType"]').forEach((r) => r.addEventListener("change", sfTripType));
+  $("swapBtn").addEventListener("click", () => {
+    [$("fromInput").value, $("toInput").value] = [$("toInput").value, $("fromInput").value];
+    [sf.place.from, sf.place.to] = [sf.place.to, sf.place.from];
+    [$("fromSub").textContent, $("toSub").textContent] = [
+      sf.place.from ? placeSub(sf.place.from) : "Where you start", sf.place.to ? placeSub(sf.place.to) : "City you'll stay in"];
+  });
+  const pop = $("travPop");
+  const togglePop = (open) => { pop.classList.toggle("hidden", !open); $("travBtn").setAttribute("aria-expanded", String(open)); };
+  $("travBtn").addEventListener("click", () => togglePop(pop.classList.contains("hidden")));
+  $("travDone").addEventListener("click", () => togglePop(false));
+  pop.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-step]");
+    if (!b) return;
+    const [k, d] = b.dataset.step.split(":");
+    sf[k] = Math.max(k === "adults" ? 1 : 0, Math.min(k === "adults" ? 9 : 8, sf[k] + Number(d)));
+    if (sf.adults + sf.children > 12) sf[k] -= Number(d);
+    sfTravellers();
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".sf-travellers")) togglePop(false); });
+  $("searchForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const { query, error } = buildQuery();
+    $("sfError").textContent = error || "";
+    $("sfError").classList.toggle("hidden", !error);
+    if (error) return;
+    $("query").value = query;
+    startTrip(query);
+  });
+  document.querySelector(".pop-grid")?.addEventListener("click", (e) => {
+    const card = e.target.closest(".pop-card");
+    if (!card) return;
+    $("toInput").value = card.dataset.to;
+    sf.place.to = null;
+    $("toSub").textContent = "Popular pick";
+    $("returnInput").value = addDays($("departInput").value, Number(card.dataset.nights));
+    sfDates();
+    const want = (card.dataset.interests || "").split(",");
+    document.querySelectorAll(".interests input").forEach((i) => { i.checked = want.includes(i.value); });
+    document.querySelector(`input[name="style"][value="${card.dataset.style || "mid"}"]`).checked = true;
+    document.querySelector(`input[name="pace"][value="${card.dataset.pace || "balanced"}"]`).checked = true;
+    $("searchForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    (document.querySelector('input[name="tripType"]:checked').value === "full" && !$("fromInput").value ? $("fromInput") : $("searchBtn")).focus();
+  });
+  // AI bar: grow with text, Enter to send (Shift+Enter for a new line)
+  const q = $("query");
+  const grow = () => { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 120) + "px"; };
+  q.addEventListener("input", grow);
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("tripForm").requestSubmit(); }
+  });
+}
+document.addEventListener("DOMContentLoaded", initSearchCard);
