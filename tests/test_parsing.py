@@ -62,3 +62,29 @@ def test_revision_routing(feedback, expected):
 ])
 def test_travelers_with_children(query, expected):
     assert parse_request(query, TODAY)["travelers"] == expected
+
+
+@pytest.mark.parametrize("query,hotel", [
+    ("3 nights Trip to Las vegas and hotel in Trump international hotel for 3 nights", "Trump international hotel"),
+    ("Weekend in Paris staying at the Ritz Paris with my wife", "Ritz Paris"),
+    ("5 days in Rome, cheap hotel please", None),
+    ("stay in a nice hotel in Lisbon for 4 nights", None),
+])
+def test_named_hotel(query, hotel):
+    assert parse_request(query, TODAY)["preferred_hotel"] == hotel
+
+
+def test_split_places():
+    from tripmate.parsing import split_places
+    assert split_places("Las Vegas and Arizona") == ["Las Vegas", "Arizona"]
+    assert split_places("Rome, Florence & Venice") == ["Rome", "Florence", "Venice"]
+
+
+@pytest.mark.parametrize("query,dest,extras", [
+    ("Trip to vegas and arizona and hotel in Trump international hotel", "vegas", ["arizona"]),
+    ("4 days in Rome, Florence and Venice from Boston", "Rome", ["Florence", "Venice"]),
+    ("5 days in Lisbon and food tours", "Lisbon", []),
+])
+def test_extra_destinations(query, dest, extras):
+    c = parse_request(query, TODAY)
+    assert c["destination"] == dest and c["extra_destinations"] == extras
