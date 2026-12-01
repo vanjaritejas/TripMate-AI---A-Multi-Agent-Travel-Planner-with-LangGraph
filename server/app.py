@@ -1,0 +1,175 @@
+"""FastAPI app: REST + streaming (NDJSON) API over the LangGraph workflow, and the web UI.
+
+Run locally:  uvicorn server.app:app --reload --port 8000
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+import uuid
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any, Iterator, Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from langgraph.types import Command
+from pydantic import BaseModel, Field
+
+from tripmate.config import settings
+from tripmate.graph import build_graph
+from tripmate.llm import llm_label
+from tripmate.persistence import Store
+
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("tripmate")
+
+WEB = Path(__file__).resolve().parent.parent / "web"
+store = Store()
+graph = build_graph(store.checkpointer)
+app = FastAPI(title="TripMate AI", version="0.2.0")
+
+# ------------------------------------------------------------ simple rate limit
+RATE_LIMIT = 30  # graph runs per IP per hour (protects API keys on a public deploy)
+_hits: dict[str, deque] = defaultdict(deque)
+
+
+def _check_rate(request: Request) -> None:
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0]
+    q, now = _hits[ip], time.time()
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= RATE_LIMIT:
+        raise HTTPException(429, "Too many requests — please try again later.")
+    q.append(now)
+
+
+# --------------------------------------------------------------------- helpers
+STATE_KEYS = ("user_query", "guardrail", "constraints", "origin_place", "destination_place", "assumptions",
+              "selected_agents", "flight_results", "hotel_results", "weather", "budget", "itinerary", "feedback",
+              "revision_count", "approved", "final_response", "llm_calls", "trace")
+
+
+def _cfg(thread_id: str) -> dict[str, Any]:
+    return {"configurable": {"thread_id": thread_id}}
+
+
+def _snapshot(thread_id: str) -> dict[str, Any]:
+    snap = graph.get_state(_cfg(thread_id))
+    values = snap.values or {}
+    pending = [i.value for t in snap.tasks for i in (t.interrupts or [])]
+    status = "awaiting_review" if pending else (
+        "blocked" if values.get("guardrail") and not values["guardrail"].get("allowed") else
+        "completed" if values.get("final_response") else "running")
+    return {"thread_id": thread_id, "status": status, "pending_review": pending[0] if pending else None,
+            "state": {k: values.get(k) for k in STATE_KEYS}}
+
+
+def _line(obj: dict[str, Any]) -> str:
+    return json.dumps(obj, default=str) + "\n"
+
+
+def _run(thread_id: str, payload: Any) -> Iterator[str]:
+    yield _line({"type": "start", "thread_id": thread_id})
+    try:
+        for chunk in graph.stream(payload, _cfg(thread_id), stream_mode="updates"):
+            for node, update in chunk.items():
+                if node == "__interrupt__":
+                    continue
+                update = update or {}
+                yield _line({"type": "node", "node": node, "trace": update.get("trace", []),
+                             "data": {k: v for k, v in update.items() if k in STATE_KEYS and k != "trace"}})
+        snap = _snapshot(thread_id)
+        dest = (snap["state"].get("destination_place") or {}).get("name")
+        store.update_trip(thread_id, snap["status"], dest)
+        yield _line({"type": "done", **snap})
+    except Exception as exc:  # surface failures to the client instead of a broken stream
+        log.exception("Graph run failed")
+        store.update_trip(thread_id, "error")
+        yield _line({"type": "error", "message": f"Something went wrong: {exc.__class__.__name__}. Please retry."})
+
+
+def _stream(gen: Iterator[str]) -> StreamingResponse:
+    return StreamingResponse(gen, media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ------------------------------------------------------------------------- API
+class TripRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=3000)
+
+
+class ReviewRequest(BaseModel):
+    action: Literal["approve", "revise"]
+    feedback: str = Field("", max_length=1000)
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {
+        "ok": True,
+        "llm": llm_label(),
+        "tools": {
+            "tavily": bool(settings.tavily_api_key),
+            "aviationstack": bool(settings.aviationstack_api_key),
+            "weather": True,
+            "wikipedia": True,
+        },
+        "mcp": settings.use_mcp,
+        "database": store.backend,
+    }
+
+
+@app.post("/api/trips")
+def create_trip(body: TripRequest, request: Request) -> StreamingResponse:
+    _check_rate(request)
+    thread_id = uuid.uuid4().hex
+    store.create_trip(thread_id, body.query)
+    return _stream(_run(thread_id, {"user_query": body.query.strip(), "revision_count": 0, "feedback": []}))
+
+
+@app.post("/api/trips/{thread_id}/review")
+def review_trip(thread_id: str, body: ReviewRequest, request: Request) -> StreamingResponse:
+    if not store.get_trip(thread_id):
+        raise HTTPException(404, "Trip not found")
+    snap = _snapshot(thread_id)
+    if snap["status"] != "awaiting_review":
+        raise HTTPException(409, f"Trip is {snap['status']}, not awaiting review")
+    if body.action == "revise" and not body.feedback.strip():
+        raise HTTPException(422, "Tell TripMate what to change")
+    _check_rate(request)
+    store.update_trip(thread_id, "running")
+    return _stream(_run(thread_id, Command(resume=body.model_dump())))
+
+
+@app.get("/api/trips")
+def list_trips() -> list[dict[str, Any]]:
+    return store.list_trips()
+
+
+@app.get("/api/trips/{thread_id}")
+def get_trip(thread_id: str) -> dict[str, Any]:
+    trip = store.get_trip(thread_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    return {**_snapshot(thread_id), "trip": trip}
+
+
+@app.delete("/api/trips/{thread_id}")
+def delete_trip(thread_id: str) -> dict[str, bool]:
+    if not store.get_trip(thread_id):
+        raise HTTPException(404, "Trip not found")
+    store.delete_trip(thread_id)
+    return {"deleted": True}
+
+
+# ----------------------------------------------------------------------- web UI
+app.mount("/static", StaticFiles(directory=WEB), name="static")
+
+
+@app.get("/")
+@app.get("/trip/{thread_id}")
+def index(thread_id: str | None = None) -> FileResponse:
+    return FileResponse(WEB / "index.html")
