@@ -24,6 +24,7 @@ from tripmate.graph import build_graph
 from tripmate.llm import llm_label
 from tripmate.pdf import build_trip_pdf
 from tripmate.tools.geo import search_places
+from tripmate.tools.photos import destination_photo
 from tripmate.persistence import Store
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -129,6 +130,14 @@ def health() -> dict[str, Any]:
 @app.get("/api/places")
 def places(q: str = "") -> list[dict[str, Any]]:
     return search_places(q[:60]) if len(q.strip()) >= 2 else []
+
+
+@app.get("/api/photo")
+def photo(name: str, country: str = "", lat: float | None = None, lon: float | None = None) -> dict[str, Any]:
+    found = destination_photo(name[:80], country[:60], lat, lon)
+    if not found:
+        raise HTTPException(404, "No free photo found")
+    return found
 
 
 @app.post("/api/trips")

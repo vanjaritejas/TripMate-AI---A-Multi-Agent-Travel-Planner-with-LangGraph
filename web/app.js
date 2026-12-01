@@ -72,6 +72,18 @@ function renderAll(state) {
   renderItinerary(s);
 }
 
+const photoCache = {};
+async function loadDestPhoto(d, key) {
+  photoCache[key] = null; // pending or none
+  try {
+    const q = new URLSearchParams({ name: d.name, country: d.country || "", lat: d.latitude, lon: d.longitude });
+    const res = await fetch("/api/photo?" + q);
+    if (!res.ok) return;
+    photoCache[key] = await res.json();
+    if (current.state.destination_place && `${current.state.destination_place.name}|${current.state.destination_place.country}` === key) renderHero(current.state);
+  } catch { /* gradient-free fallback: no photo */ }
+}
+
 function renderHero(s) {
   const c = s.constraints || {}, d = s.destination_place;
   const facts = [
@@ -83,10 +95,18 @@ function renderHero(s) {
     c.budget_total ? `budget ${c.currency} ${Number(c.budget_total).toLocaleString()}` : null,
     ...(c.interests || []),
   ].filter(Boolean);
+  const photoKey = `${d.name}|${d.country}`;
+  const photo = photoCache[photoKey];
+  if (photo === undefined) loadDestPhoto(d, photoKey);
+  $("tripHero").classList.toggle("has-photo", !!photo);
+  $("destPhoto").innerHTML = photo ? `<img src="${safeUrl(photo.url)}" alt="${esc(photo.subject || d.name)}" />
+    <div class="dest-title"><small>${esc(d.country)}</small><b>${esc(d.name)}</b></div>
+    <a class="pop-credit" href="${safeUrl(photo.source)}" target="_blank" rel="noopener">Photo: ${esc(photo.author)} · ${esc(photo.license)}</a>` : "";
+  $("destPhoto").classList.toggle("hidden", !photo);
   $("tripHero").innerHTML = `
     <div>
-      <div class="small muted">${esc(d.country)}</div>
-      <h2>${esc(d.name)}</h2>
+      <div class="hero-name"><div class="small muted">${esc(d.country)}</div>
+      <h2>${esc(d.name)}</h2></div>
       <div class="facts">${facts.map((f) => `<span class="fact">${esc(f)}</span>`).join("")}</div>
     </div>
     ${s.revision_count ? `<span class="tag accent">Revision ${s.revision_count}</span>` : ""}
@@ -634,6 +654,7 @@ function initSearchCard() {
     startTrip(query);
   });
   document.querySelector(".pop-grid")?.addEventListener("click", (e) => {
+    if (e.target.closest(".pop-credit")) return;
     const card = e.target.closest(".pop-card");
     if (!card) return;
     $("toInput").value = card.dataset.to;
