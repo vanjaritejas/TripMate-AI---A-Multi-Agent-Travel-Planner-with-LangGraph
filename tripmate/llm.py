@@ -43,13 +43,60 @@ def _model(name: str):
     return None
 
 
+# Groq retires models over time, so the configured names are checked against the
+# models the key can actually use. Preference order when choosing automatically:
+PREFERRED = ("gpt-oss-120b", "llama-4-maverick", "kimi-k2", "llama-3.3-70b", "qwen3-32b", "llama-4-scout",
+             "gpt-oss-20b", "llama")
+LIGHT = ("8b-instant", "gpt-oss-20b", "llama-4-scout", "instant", "8b", "20b", "mini")
+NOT_CHAT = ("whisper", "tts", "playai", "guard", "distil", "compound", "orpheus", "allam")
+
+
+def _pick(available: list[str], wanted: str, prefs: tuple[str, ...], exclude: str = "") -> str:
+    if wanted in available:
+        return wanted
+    for key in prefs:
+        for name in available:
+            if key in name and name != exclude:
+                return name
+    return next((n for n in available if n != exclude), "")
+
+
+@lru_cache(maxsize=1)
+def _groq_available() -> tuple[str, ...]:
+    """Chat models this Groq key can use (empty tuple if the list can't be fetched)."""
+    import httpx
+
+    try:
+        r = httpx.get("https://api.groq.com/openai/v1/models", timeout=15,
+                      headers={"Authorization": f"Bearer {settings.groq_api_key}"})
+        r.raise_for_status()
+        models = [m["id"] for m in r.json().get("data", [])
+                  if m.get("active", True) and not any(x in m["id"].lower() for x in NOT_CHAT)]
+        log.info("Groq models available to this key: %s", ", ".join(sorted(models)))
+        return tuple(sorted(models))
+    except Exception as exc:
+        log.warning("Could not list Groq models: %s", _short(exc))
+        return ()
+
+
+@lru_cache(maxsize=1)
+def _groq_names() -> tuple[str, ...]:
+    available = list(_groq_available())
+    if not available:  # listing failed: trust the configuration
+        names = [settings.groq_model, settings.groq_fallback_model]
+    else:
+        main = _pick(available, settings.groq_model, PREFERRED)
+        light = _pick(available, settings.groq_fallback_model, LIGHT, exclude=main)
+        names = [main, light]
+        if main != settings.groq_model:
+            log.warning("GROQ_MODEL %s is not available to this key; using %s", settings.groq_model, main)
+    return tuple(dict.fromkeys(n for n in names if n))
+
+
 def _model_names() -> list[str]:
     provider = settings.active_llm
     if provider == "groq":
-        names = [settings.groq_model]
-        if settings.groq_fallback_model and settings.groq_fallback_model != settings.groq_model:
-            names.append(settings.groq_fallback_model)
-        return names
+        return list(_groq_names())
     if provider == "anthropic":
         return [settings.anthropic_model]
     return []
@@ -63,7 +110,8 @@ def get_llm():
 def llm_label() -> str:
     provider = settings.active_llm
     if provider == "groq":
-        return f"Groq · {settings.groq_model}"
+        names = _model_names()
+        return f"Groq · {names[0]}" if names else "Groq · no model available"
     if provider == "anthropic":
         return f"Anthropic · {settings.anthropic_model}"
     return "Rule-based (no LLM key)"
