@@ -52,3 +52,13 @@ def test_guardrail_allows_travel():
 ])
 def test_revision_routing(feedback, expected):
     assert expected <= set(agents_for_feedback(feedback))
+
+
+@pytest.mark.parametrize("query,expected", [
+    ("We want to see the Eiffel Tower and the Louvre with our two kids", 4),
+    ("Me and my 3 children are going to Rome", 4),
+    ("I'm taking my daughter to Tokyo", None),
+    ("Trip to Rome for 5 people", 5),
+])
+def test_travelers_with_children(query, expected):
+    assert parse_request(query, TODAY)["travelers"] == expected

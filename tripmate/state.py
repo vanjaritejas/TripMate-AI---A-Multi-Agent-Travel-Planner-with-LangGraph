@@ -30,7 +30,8 @@ class TripConstraints(BaseModel):
     start_date: Optional[str] = Field(None, description="Trip start date, YYYY-MM-DD")
     end_date: Optional[str] = Field(None, description="Trip end date, YYYY-MM-DD")
     nights: Optional[int] = Field(None, description="Number of nights")
-    travelers: int = Field(1, description="Number of travelers")
+    travelers: int = Field(1, description="Total number of people travelling, including children "
+                                          "(e.g. 'we and our two kids' = 4, 'me and my wife' = 2)")
     budget_total: Optional[float] = Field(None, description="Total budget for the whole trip")
     currency: str = Field("USD", description="Budget currency, ISO code")
     hotel_style: Literal["budget", "mid", "luxury"] = Field("mid")
