@@ -100,3 +100,15 @@ def test_search_form_query():
     assert {"food", "beaches"} <= set(c["interests"])
     stay = parse_request("Trip to Tokyo (Japan), dates 2027-04-02 to 2027-04-09, for 2 travellers, mid-range hotel.", TODAY)
     assert (stay["origin"], stay["destination"], stay["extra_destinations"]) == (None, "Tokyo", [])
+
+
+@pytest.mark.parametrize("feedback,expected", [
+    ("change my budget to $800", True),
+    ("my budget is now 1200 euros", True),
+    ("budget $800 and a cheaper hotel", False),
+    ("make it 3 nights with a $800 budget", False),
+    ("add more food spots", False),
+])
+def test_budget_only_change(feedback, expected):
+    from tripmate.parsing import budget_only_change
+    assert budget_only_change(feedback, parse_request(feedback, TODAY)) is expected
