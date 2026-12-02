@@ -7,6 +7,8 @@
 **Live demo: [tripmate-ai-wje7.onrender.com](https://tripmate-ai-wje7.onrender.com)**  
 _Hosted on Render's free plan: the first visit after a quiet period can take up to a minute to wake the server._
 
+**Project guide:** [how it works, models, pipeline, where it works best and limitations](docs/PROJECT_GUIDE.md) ([PDF](docs/PROJECT_GUIDE.pdf))
+
 - Web app (FastAPI + a plain HTML/JS front end) with live agent progress
 - Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
 - Revisions re-run only the agents your feedback affects
