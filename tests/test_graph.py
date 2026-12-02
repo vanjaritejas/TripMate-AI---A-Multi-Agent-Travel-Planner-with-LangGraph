@@ -162,3 +162,14 @@ def test_tiny_budget_adds_cheaper_destination_ideas(monkeypatch):
     s = graph.get_state(cfg).values
     assert s["guardrail"]["category"] == "budget_too_low"
     assert s["budget_options"][0]["label"].startswith("Hanoi")
+
+
+def test_budget_only_revision_reruns_only_budget():
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "4 days in Lisbon from Boston in March for 2 people, $3000", "revision_count": 0}, cfg)
+    events = run(graph, Command(resume={"action": "revise", "feedback": "change my budget to $800"}), cfg)
+    ran = [k for e in events for k in e if k != "__interrupt__"]
+    assert ran == ["review", "supervisor", "budget"]
+    b = graph.get_state(cfg).values["budget"]
+    assert b["budget_usd"] == 800 and b["status"] == "far_over" and b["alternatives"]
