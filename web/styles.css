@@ -436,3 +436,17 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 :root[data-theme="dark"] .topbar::before { background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0)); }
 :root[data-theme="dark"] .topbar .btn-ghost, :root[data-theme="dark"] .topbar .theme-btn, :root[data-theme="dark"] .topbar .mode-pill {
   background: rgba(15,23,42,.55); border-color: rgba(147,197,253,.3); }
+
+/* budget messages and one-click alternative plans */
+.budget-msg { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; }
+.budget-msg.within { background: var(--ok-soft); color: var(--ok); }
+.budget-msg.tight, .budget-msg.slightly_over { background: var(--warn-soft); color: var(--warn); }
+.budget-msg.over, .budget-msg.far_over { background: var(--danger-soft); color: var(--danger); }
+.alt-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-top: 12px; }
+.alt-btn { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.alt-btn:hover { border-color: var(--accent); box-shadow: 0 2px 10px rgba(37,99,235,.12); }
+.alt-btn b { font-size: 14px; }
+.alt-btn span { font-size: 12.5px; color: var(--muted); }
+.alt-btn em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--accent); margin-top: 2px; }
+.notice .alt-list { margin-top: 14px; }
