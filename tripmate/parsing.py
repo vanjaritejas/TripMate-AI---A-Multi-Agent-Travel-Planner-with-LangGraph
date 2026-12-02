@@ -295,6 +295,17 @@ def parse_request(q: str, today: date) -> dict[str, Any]:
     }
 
 
+def budget_only_change(feedback: str, parsed: dict[str, Any]) -> bool:
+    """True when the feedback just sets a new budget amount (e.g. 'change my budget to $800')."""
+    if not parsed.get("budget_total"):
+        return False
+    other = ("origin", "destination", "start_date", "end_date", "nights", "travelers", "hotel_style", "pace",
+             "preferred_hotel")
+    if any(parsed.get(k) for k in other) or parsed.get("interests") or parsed.get("extra_destinations"):
+        return False
+    return not re.search(r"hotel|stay|flight|day|activit|itinerary|plan |museum|food|add|remove|instead", feedback, re.I)
+
+
 def agents_for_feedback(feedback: str) -> list[str]:
     """Which specialists a revision request touches (rule-based routing)."""
     f = feedback.lower()

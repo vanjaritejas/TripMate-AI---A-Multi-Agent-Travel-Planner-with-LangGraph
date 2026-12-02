@@ -33,8 +33,9 @@ def _model(name: str):
     if provider == "groq":
         from langchain_groq import ChatGroq
 
+        extra = {"reasoning_effort": "low"} if "gpt-oss" in name else {}  # much faster, quality is fine for planning
         return ChatGroq(model=name, api_key=settings.groq_api_key, temperature=0.3,
-                        max_tokens=MAX_OUTPUT_TOKENS, max_retries=3, timeout=60)
+                        max_tokens=MAX_OUTPUT_TOKENS, max_retries=3, timeout=60, **extra)
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
 

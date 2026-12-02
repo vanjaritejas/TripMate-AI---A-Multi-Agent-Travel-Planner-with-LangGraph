@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Any, Literal, Optional
 
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import budgeting, llm
 from .config import settings
-from .parsing import TO_USD, agents_for_feedback, check_request, parse_request, split_places
+from .parsing import TO_USD, agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
 from .toolbox import call_tool
 from .tools.geo import STYLE_MULTIPLIER, cost_level, geocode
@@ -119,7 +120,8 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
     source_text = latest if revising else state["user_query"]
     rules = parse_request(source_text, today)
     extracted: Optional[TripConstraints] = None
-    if llm.get_llm() is not None:
+    # Revisions are read by the rules (fast); the itinerary agent still sees the full feedback text.
+    if llm.get_llm() is not None and not revising:
         extracted = llm.structured(
             TripConstraints,
             f"Today is {today.isoformat()}. Extract travel constraints. Use null for anything not stated; "
@@ -219,18 +221,9 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
         if dest_changed or origin_changed or date_changed:
             selected = ["flight", "hotel", "weather", "budget", "itinerary"]
             reason = "Trip basics changed: re-running all specialists."
-        elif llm.get_llm() is not None:
-            routed = llm.structured(
-                RevisionRouting,
-                "Choose which travel specialists must re-run to apply the traveller's feedback. flight = flights, "
-                "hotel = accommodation, weather = forecast, budget = cost totals, itinerary = day plans. "
-                "Pick the minimum set; include budget when prices may change and itinerary when the plan changes.",
-                f"Feedback: {latest}\nConstraints: {json.dumps(constraints)}",
-            )
-            calls += 1
-            if routed and routed.agents:
-                selected = sorted(set(routed.agents) | {"itinerary"})
-                reason = routed.reason or "LLM routing from the feedback."
+        elif budget_only_change(latest, rules):
+            selected = ["budget"]
+            reason = "Only the budget changed: re-checking costs."
     if not origin:
         if "flight" in selected:
             assumptions.append("No departure city given — flights skipped. Add one (e.g. 'from Boston') to include them.")
@@ -389,13 +382,6 @@ def budget_node(state: TravelState) -> dict[str, Any]:
             result["alternatives"] = budgeting.alternatives(c, state["destination_place"], state.get("origin_place"),
                                                             limit, rate)
     calls = 0
-    if llm.get_llm() is not None and result["status"] in ("tight", "slightly_over", "over", "far_over"):
-        tip = llm.text("You are a frugal travel budget analyst. Reply with ONE practical money-saving tip "
-                       "specific to the destination, under 30 words.",
-                       f"Destination: {state['destination_place']['name']}. Breakdown: {json.dumps(lines)}")
-        calls = 1
-        if tip:
-            result["suggestions"].append(tip)
     label = {"within": "within budget", "tight": "close to budget", "slightly_over": "slightly over budget",
              "over": "over budget", "far_over": "far over budget", "no_budget": "no budget set"}[result["status"]]
     if result.get("over_pct", 0) > 0:
@@ -484,8 +470,11 @@ def _fallback_itinerary(state: TravelState, sights: list[dict[str, Any]]) -> dic
 def itinerary_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c, d = state["constraints"], state["destination_place"]
-    sights = wikipedia_sights(d["latitude"], d["longitude"])
-    research = tavily_search(f"top things to do in {d['name']} {d.get('country', '')} {' '.join(c.get('interests', []))}")
+    with ThreadPoolExecutor(max_workers=2) as pool:  # both lookups at once
+        sights_job = pool.submit(wikipedia_sights, d["latitude"], d["longitude"])
+        research_job = pool.submit(tavily_search, f"top things to do in {d['name']} {d.get('country', '')} "
+                                                  f"{' '.join(c.get('interests', []))}")
+        sights, research = sights_job.result(), research_job.result()
     calls = 0
     itinerary: Optional[dict[str, Any]] = None
     if llm.get_llm() is not None:
