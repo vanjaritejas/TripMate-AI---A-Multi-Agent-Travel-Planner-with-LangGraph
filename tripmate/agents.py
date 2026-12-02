@@ -10,7 +10,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
-from . import llm
+from . import budgeting, llm
 from .config import settings
 from .parsing import TO_USD, agents_for_feedback, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
@@ -191,6 +191,24 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
         origin = place.model_dump() if place else None
     update.update(destination_place=dest, origin_place=origin)
 
+    # 2b. Stop early when the budget can't cover even the cheapest version of the trip.
+    if constraints.get("budget_total") and not revising:
+        rate = TO_USD.get(constraints["currency"], 1.0)
+        check = budgeting.precheck(constraints, dest, origin, constraints["budget_total"] * rate, rate)
+        if check and llm.get_llm() is not None:
+            ideas, used = _cheaper_destinations(constraints, dest, origin, constraints["budget_total"] * rate, rate)
+            check["options"] = ideas + check["options"]
+            calls += used
+        if check:
+            return {
+                "guardrail": {"allowed": False, "category": "budget_too_low", "reason": check["reason"]},
+                "final_response": check["reason"], "constraints": constraints, "budget_options": check["options"],
+                "destination_place": dest, "origin_place": origin, "assumptions": assumptions, "llm_calls": calls,
+                "messages": [AIMessage(content=check["reason"])],
+                "trace": _trace("supervisor", f"Budget too low (cheapest version ~${check['cheapest_usd']:,}) — "
+                                f"stopped and offered {len(check['options'])} options", t0),
+            }
+
     # 3. Select specialists.
     if not revising:
         selected = ["flight", "hotel", "weather", "budget", "itinerary"]
@@ -232,6 +250,48 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
     if not origin and not revising:
         update["flight_results"] = {}
     return update
+
+
+class DestinationIdea(BaseModel):
+    city: str
+    country: str
+    why: str = Field("", description="One short reason it suits the traveller and the budget")
+
+
+class DestinationIdeas(BaseModel):
+    ideas: list[DestinationIdea]
+
+
+def _cheaper_destinations(c: dict, dest: dict, origin: Optional[dict], budget_usd: float,
+                          rate: float) -> tuple[list[dict], int]:
+    """Up to 3 alternative destinations whose cheapest version fits the budget (LLM ideas, checked by the cost model)."""
+    found = llm.structured(
+        DestinationIdeas,
+        "Suggest 5 real destination cities that are much cheaper than the original for this traveller: close to "
+        "their starting city (or reachable cheaply) and with low daily costs. Prefer places reachable by bus or "
+        "train when the budget is very small.",
+        json.dumps({"from": (origin or {}).get("name"), "original_destination": dest["name"],
+                    "nights": c["nights"], "travelers": c["travelers"], "budget_usd": round(budget_usd),
+                    "interests": c.get("interests")}),
+    )
+    out: list[dict] = []
+    for idea in (found.ideas if found else [])[:5]:
+        place = geocode(f"{idea.city}, {idea.country}")
+        if not place or place.name.lower() == dest["name"].lower():
+            continue
+        p = place.model_dump()
+        # Flights only when the idea is far away; nearby places are assumed reachable overland.
+        far = origin is not None and budgeting.distance_km(origin, p) > 600
+        est = budgeting.estimate_trip(p, origin if far else None, c["nights"], c["travelers"], "budget")["total"]
+        if est > budget_usd * 1.15:
+            continue
+        out.append({"label": f"{p['name']}, {p.get('country', '')}".strip(", "),
+                    "detail": f"{idea.why} About ${est:,} for {c['nights']} nights"
+                              f"{' with flights' if far else ' (travel there by bus or train)'}.",
+                    "query": budgeting.plan_query(c, p, origin if far else None, hotel_style="budget")})
+        if len(out) == 3:
+            break
+    return out, 1
 
 
 # ------------------------------------------------------------------- specialists
@@ -311,9 +371,9 @@ def budget_node(state: TravelState) -> dict[str, Any]:
         rate = TO_USD.get(c["currency"], 1.0)
         limit = c["budget_total"] * rate
         result.update(budget_usd=round(limit), budget_original=c["budget_total"], difference_usd=round(limit - total))
-        ratio = total / limit if limit else 99
-        result["status"] = "within" if ratio <= 0.9 else "tight" if ratio <= 1.0 else "over"
-        if ratio > 0.9:
+        status, pct, message = budgeting.over_budget_tier(total, limit)
+        result.update(status=status, over_pct=pct, message=message)
+        if status != "within":
             if c["hotel_style"] != "budget":
                 saving = hotel_cost * (1 - STYLE_MULTIPLIER["budget"] / STYLE_MULTIPLIER[c["hotel_style"]])
                 result["suggestions"].append(f"Switch to budget accommodation to save about ${saving:,.0f}.")
@@ -325,16 +385,21 @@ def budget_node(state: TravelState) -> dict[str, Any]:
             if nights > 2:
                 result["suggestions"].append(
                     f"Shorten the trip by one night to save about ${(hotel_cost / nights) + (food + activities) / days:,.0f}.")
+        if status == "far_over":
+            result["alternatives"] = budgeting.alternatives(c, state["destination_place"], state.get("origin_place"),
+                                                            limit, rate)
     calls = 0
-    if llm.get_llm() is not None and result["status"] in ("tight", "over"):
+    if llm.get_llm() is not None and result["status"] in ("tight", "slightly_over", "over", "far_over"):
         tip = llm.text("You are a frugal travel budget analyst. Reply with ONE practical money-saving tip "
                        "specific to the destination, under 30 words.",
                        f"Destination: {state['destination_place']['name']}. Breakdown: {json.dumps(lines)}")
         calls = 1
         if tip:
             result["suggestions"].append(tip)
-    label = {"within": "within budget", "tight": "close to budget", "over": "over budget",
-             "no_budget": "no budget set"}[result["status"]]
+    label = {"within": "within budget", "tight": "close to budget", "slightly_over": "slightly over budget",
+             "over": "over budget", "far_over": "far over budget", "no_budget": "no budget set"}[result["status"]]
+    if result.get("over_pct", 0) > 0:
+        label += f", {result['over_pct']}% over"
     return {"budget": result, "llm_calls": calls,
             "trace": _trace("budget", f"Estimated total ${total:,} ({label}).", t0, tool="Cost model")}
 
@@ -510,7 +575,9 @@ def _fallback_final(state: TravelState) -> str:
     if b:
         out += ["## Budget", f"Estimated total **${b['total_usd']:,}** (${b['per_person_usd']:,} per person)."]
         if b.get("budget_usd"):
-            out.append(f"Your budget: ~${b['budget_usd']:,} — **{b['status']}**.")
+            out.append(f"Your budget: ~${b['budget_usd']:,}. {b.get('message', '')}")
+        for alt in b.get("alternatives") or []:
+            out.append(f"- Option: **{alt['label']}** — {alt['detail']}")
         out += [f"- {s}" for s in b.get("suggestions", [])]
         out.append("")
     out.append("_Prices are estimates. Confirm fares and rates on the linked sites before booking._")
@@ -535,7 +602,9 @@ def _final_payload(state: TravelState) -> dict[str, Any]:
         "hotels": [{k: o.get(k) for k in ("name", "area", "price_per_night", "total", "url")}
                    for o in (h.get("options") or [])[:2]],
         "weather": {"summary": w.get("summary"), "alerts": (w.get("alerts") or [])[:3]},
-        "budget": {k: b.get(k) for k in ("total_usd", "per_person_usd", "budget_usd", "status", "suggestions")},
+        "budget": {k: b.get(k) for k in ("total_usd", "per_person_usd", "budget_usd", "status", "over_pct", "message",
+                                         "suggestions")},
+        "budget_alternatives": [f"{a['label']}: {a['detail']}" for a in b.get("alternatives") or []],
         "budget_lines": [f"{x['category']}: ${x['amount']}" for x in b.get("lines", [])],
         "overview": it.get("overview"),
         "days": [f"Day {x['day']} ({x['date']}) {x['title']}: morning {x['morning']}; afternoon {x['afternoon']}; "
@@ -552,7 +621,8 @@ def final_node(state: TravelState) -> dict[str, Any]:
         text = llm.text(
             "You are TripMate. Write the final, approved travel plan in Markdown for the traveller: a title, a "
             "one-paragraph summary, then sections Flights, Stay, Weather, Day-by-day, Budget, and Before you go "
-            "(3-5 practical tips: visas, transit cards, tipping, packing). Use only the provided data; keep "
+            "(3-5 practical tips: visas, transit cards, tipping, packing). In Budget, state the budget message; if "
+            "budget_alternatives are given, list them as other options. Use only the provided data; keep "
             "estimates labelled as estimates and keep links. Never invent flights, airlines, times, prices, "
             "hotels or links. If 'flight' is null, the Flights section is one sentence saying no departure "
             "city was given, so flights were not included. Be warm and concise.",
