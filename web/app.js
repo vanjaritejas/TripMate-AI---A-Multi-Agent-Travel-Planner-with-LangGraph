@@ -177,15 +177,19 @@ const BUDGET_COLORS = ["var(--c-flight)", "var(--c-hotel)", "var(--c-weather)", 
 function renderBudget(s) {
   const b = s.budget, el = $("budgetCard");
   if (!b) { el.innerHTML = cardHead("💰", "var(--c-budget)", "Budget") + skeleton(); return; }
-  const status = { within: ["ok", "Within budget"], tight: ["warn", "Close to budget"], over: ["danger", "Over budget"], no_budget: ["", "No budget set"] }[b.status];
+  const status = { within: ["ok", "Within budget"], tight: ["warn", "Close to budget"], slightly_over: ["warn", `${b.over_pct}% over`],
+    over: ["danger", `${b.over_pct}% over budget`], far_over: ["danger", `${b.over_pct}% over budget`], no_budget: ["", "No budget set"] }[b.status] || ["", ""];
   const total = b.lines.reduce((a, l) => a + l.amount, 0) || 1;
   el.innerHTML = cardHead("💰", "var(--c-budget)", "Budget", `<span class="tag ${status[0]}">${status[1]}</span>`) +
     `<div class="bar" role="img" aria-label="Cost breakdown">${b.lines.map((l, i) => `<span style="width:${(l.amount / total) * 100}%;background:${BUDGET_COLORS[i % 6]}" title="${esc(l.category)}"></span>`).join("")}</div>
      <ul class="b-lines">${b.lines.map((l, i) => `<li><span class="sw" style="background:${BUDGET_COLORS[i % 6]}"></span>${esc(l.category)}<span class="amt">${money(l.amount)}</span></li>`).join("")}</ul>
      <div class="b-total"><span>Estimated total <span class="small muted">(${money(b.per_person_usd)} pp)</span></span><strong>${money(b.total_usd)}</strong></div>
      ${b.budget_usd ? `<div class="small muted" style="text-align:right">Your budget ≈ ${money(b.budget_usd)} · ${b.difference_usd >= 0 ? money(b.difference_usd) + " to spare" : money(-b.difference_usd) + " over"}</div>` : ""}
+     ${b.message && b.status !== "no_budget" ? `<p class="budget-msg ${esc(b.status)}">${esc(b.message)}</p>` : ""}
      ${b.suggestions.length ? `<ul class="suggest">${b.suggestions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+     ${(b.alternatives || []).length ? `<div class="alt-list">${optionButtons(b.alternatives)}</div>` : ""}
      <div class="source">All amounts are USD estimates.</div>`;
+  if ((b.alternatives || []).length) wireOptions(el, b.alternatives);
 }
 
 function renderItinerary(s) {
@@ -222,10 +226,29 @@ function renderFinal(text) {
   box.classList.remove("hidden");
 }
 
-function showNotice(text, kind) {
+function optionButtons(options) {
+  return options.map((o, i) => `<button type="button" class="alt-btn" data-alt="${i}">
+      <b>${esc(o.label)}</b><span>${esc(o.detail)}</span><em>Plan this ↗</em></button>`).join("");
+}
+
+function wireOptions(container, options) {
+  container.querySelectorAll("[data-alt]").forEach((btn) => btn.addEventListener("click", () => {
+    const o = options[+btn.dataset.alt];
+    if (!o || current.busy) return;
+    $("query").value = o.query;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    startTrip(o.query);
+  }));
+}
+
+function showNotice(text, kind, options) {
   const n = $("notice");
   n.className = "notice " + (kind || "");
-  n.innerHTML = `<strong>${kind === "blocked" ? "Request blocked" : kind === "error" ? "Something went wrong" : "One more thing"}</strong><p style="margin:6px 0 0">${esc(text)}</p>`;
+  const title = kind === "blocked" ? "Request blocked" : kind === "error" ? "Something went wrong"
+    : kind === "budget" ? "That budget is too low for this trip" : "One more thing";
+  n.innerHTML = `<strong>${title}</strong><p style="margin:6px 0 0">${esc(text)}</p>` +
+    ((options || []).length ? `<div class="alt-list">${optionButtons(options)}</div>` : "");
+  if (options) wireOptions(n, options);
 }
 
 function applyStatus(snap) {
@@ -235,7 +258,9 @@ function applyStatus(snap) {
   renderAll(s);
   const blocked = snap.status === "blocked" || snap.status === "needs_info";
   $("notice").classList.toggle("hidden", !blocked);
-  if (blocked) showNotice(s.final_response || s.guardrail?.reason, s.guardrail?.category === "missing_info" ? "" : "blocked");
+  const cat = s.guardrail?.category;
+  if (blocked) showNotice(s.final_response || s.guardrail?.reason,
+    cat === "budget_too_low" ? "budget" : cat === "missing_info" ? "" : "blocked", cat === "budget_too_low" ? s.budget_options : null);
   $("review").classList.toggle("hidden", snap.status !== "awaiting_review");
   if (snap.status === "awaiting_review") {
     const r = snap.pending_review || {};
@@ -258,7 +283,7 @@ function onNode(evt) {
   Object.assign(current.state, data);
   const blocked = data.guardrail && data.guardrail.allowed === false;
   setNode(node, blocked ? "blocked" : "done");
-  if (blocked) { $("pipelineStatus").textContent = data.guardrail.category === "missing_info" ? "Needs more info" : "Stopped"; return; }
+  if (blocked) { $("pipelineStatus").textContent = data.guardrail.category === "budget_too_low" ? "Budget too low — see options" : data.guardrail.category === "missing_info" ? "Needs more info" : "Stopped"; return; }
   const sel = current.state.selected_agents || [];
   if (node === "guardrail") setNode("supervisor", "running");
   if (node === "supervisor") {
@@ -666,8 +691,13 @@ function initSearchCard() {
     document.querySelectorAll(".interests input").forEach((i) => { i.checked = want.includes(i.value); });
     document.querySelector(`input[name="style"][value="${card.dataset.style || "mid"}"]`).checked = true;
     document.querySelector(`input[name="pace"][value="${card.dataset.pace || "balanced"}"]`).checked = true;
-    $("searchForm").scrollIntoView({ behavior: "smooth", block: "center" });
-    (document.querySelector('input[name="tripType"]:checked').value === "full" && !$("fromInput").value ? $("fromInput") : $("searchBtn")).focus();
+    // Plan right away. Without a starting city, plan the stay only (no flights).
+    if (!$("fromInput").value.trim()) {
+      document.querySelector('input[name="tripType"][value="stay"]').checked = true;
+      sfTripType();
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    $("searchForm").requestSubmit();
   });
   // AI bar: grow with text, Enter to send (Shift+Enter for a new line)
   const q = $("query");

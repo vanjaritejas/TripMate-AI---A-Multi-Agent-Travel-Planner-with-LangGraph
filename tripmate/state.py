@@ -62,6 +62,7 @@ class TravelState(TypedDict, total=False):
     hotel_results: dict[str, Any]
     weather: dict[str, Any]
     budget: dict[str, Any]
+    budget_options: list[dict[str, Any]]
     itinerary: dict[str, Any]
     feedback: list[str]
     revision_count: int

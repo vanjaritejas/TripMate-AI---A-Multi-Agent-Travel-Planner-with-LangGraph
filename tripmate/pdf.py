@@ -211,9 +211,10 @@ def build_trip_pdf(state: dict[str, Any]) -> bytes:
         rows.append([P("Estimated total", "cellb"), P(f"${b['total_usd']:,.0f}  (${b['per_person_usd']:,.0f} per person)", "cellb")])
         story.append(_table(rows, [width * .6, width * .4]))
         if b.get("budget_usd"):
-            label = {"within": "within budget", "tight": "close to budget", "over": "over budget"}.get(b["status"], "")
             story.append(Spacer(1, 4))
-            story.append(P(f"Your budget: about ${b['budget_usd']:,.0f} — {label}.", "small"))
+            story.append(P(f"Your budget: about ${b['budget_usd']:,.0f}. {b.get('message', '')}", "small"))
+        for alt in b.get("alternatives") or []:
+            story.append(P(f"•  Option — {alt['label']}: {alt['detail']}", "small"))
         for s in b.get("suggestions") or []:
             story.append(P(f"•  {s}", "small"))
 

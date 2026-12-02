@@ -128,3 +128,37 @@ def test_combined_destination_is_split(monkeypatch):
     assert s["constraints"]["destination"] == "Las Vegas"
     assert s["constraints"]["extra_destinations"] == ["Arizona"]
     assert any(d["title"] == "Day trip: Arizona" for d in s["itinerary"]["days"])
+
+
+def test_tiny_budget_stops_before_research():
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    events = run(graph, {"user_query": "5 days in Lisbon from Boston in March for 2 people, $100", "revision_count": 0}, cfg)
+    ran = [k for e in events for k in e]
+    assert "flight" not in ran and "hotel" not in ran
+    s = graph.get_state(cfg).values
+    assert s["guardrail"]["category"] == "budget_too_low" and len(s["budget_options"]) >= 2
+
+
+def test_far_over_budget_offers_alternatives():
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "5 days in Lisbon from Boston in March for 2 people, luxury hotel, $1600",
+                "revision_count": 0}, cfg)
+    b = graph.get_state(cfg).values["budget"]
+    assert b["status"] == "far_over" and b["over_pct"] > 40 and b["alternatives"]
+
+
+def test_tiny_budget_adds_cheaper_destination_ideas(monkeypatch):
+    from tripmate.agents import DestinationIdea, DestinationIdeas
+    PLACES["hanoi, vietnam"] = Place(name="Hanoi", country="Vietnam", latitude=21.03, longitude=105.85, iata="HAN")
+    monkeypatch.setattr(agents.llm, "get_llm", lambda: object())
+    monkeypatch.setattr(agents.llm, "structured", lambda schema, sys, user: DestinationIdeas(
+        ideas=[DestinationIdea(city="Hanoi", country="Vietnam", why="Low daily costs.")]) if schema is DestinationIdeas else None)
+    monkeypatch.setattr(agents.llm, "text", lambda *a: None)
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "4 days in Lisbon for 1 person, $160", "revision_count": 0}, cfg)
+    s = graph.get_state(cfg).values
+    assert s["guardrail"]["category"] == "budget_too_low"
+    assert s["budget_options"][0]["label"].startswith("Hanoi")
