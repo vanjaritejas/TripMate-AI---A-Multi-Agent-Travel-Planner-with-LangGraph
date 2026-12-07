@@ -2,7 +2,7 @@
 
 **A multi-agent travel planner built with LangGraph.** Describe a trip in plain words; specialist agents research flights, hotels, weather and costs, build a day-by-day itinerary, and pause for your approval before writing the final plan.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph)
+[![Tests](https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph/actions/workflows/tests.yml/badge.svg)](https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph/actions/workflows/tests.yml) [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph)
 
 **Live demo: [tripmate-ai-wje7.onrender.com](https://tripmate-ai-wje7.onrender.com)**  
 _Hosted on Render's free plan: the first visit after a quiet period can take up to a minute to wake the server._

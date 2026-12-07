@@ -15,6 +15,18 @@ const RESEARCH = ["flight", "hotel", "weather"];
 
 let current = { threadId: null, state: {}, busy: false, status: null };
 
+// Anonymous id for this browser: the sidebar lists only trips made here, and only this browser can
+// review or delete them. Nothing personal is stored — it's a random string kept in localStorage.
+const OWNER = (() => {
+  const make = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12));
+  try {
+    let id = localStorage.getItem("tripmate-owner");
+    if (!/^[A-Za-z0-9-]{16,64}$/.test(id || "")) { id = make(); localStorage.setItem("tripmate-owner", id); }
+    return id;
+  } catch { return make(); } // private mode: trips last for this visit only
+})();
+const api = (url, opts = {}) => fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-TripMate-Owner": OWNER } });
+
 // ------------------------------------------------------------------ helpers
 function toast(msg) {
   const t = $("toast");
@@ -307,7 +319,7 @@ async function streamRequest(url, body) {
   current.busy = true;
   setBusy(true);
   try {
-    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(typeof err.detail === "string" ? err.detail : `Request failed (${res.status})`);
@@ -391,7 +403,7 @@ function sendReview(action, feedback = "") {
 async function openTrip(id) {
   if (current.busy) return;
   try {
-    const res = await fetch("/api/trips/" + id);
+    const res = await api("/api/trips/" + id);
     if (!res.ok) throw new Error("Trip not found");
     const snap = await res.json();
     current = { threadId: id, state: {}, busy: false, status: null };
@@ -404,7 +416,12 @@ async function openTrip(id) {
     const done = new Set((snap.state.trace || []).map((t) => t.agent));
     NODES.forEach(([k]) => setNode(k, done.has(k) ? "done" : null));
     $("pipelineStatus").textContent = { completed: "Plan approved ✓", awaiting_review: "Waiting for your review", blocked: "Stopped", needs_info: "Needs more info — edit your request above", running: "Interrupted — start again", error: "Failed" }[snap.status] || "";
+    current.mine = snap.mine !== false;
     applyStatus(snap);
+    if (!current.mine) {
+      $("review").classList.add("hidden");
+      if (snap.status === "awaiting_review") $("pipelineStatus").textContent = "Shared plan — view only";
+    }
     highlightTrip();
     closeSidebar();
   } catch (e) {
@@ -427,9 +444,9 @@ function newTrip() {
 
 async function loadTrips() {
   try {
-    const trips = await (await fetch("/api/trips")).json();
+    const trips = await (await api("/api/trips")).json();
     const list = $("tripList");
-    if (!trips.length) { list.innerHTML = '<li class="muted small">No trips yet.</li>'; return; }
+    if (!trips.length) { list.innerHTML = '<li class="muted small">No trips yet in this browser.</li>'; return; }
     const label = { completed: "Approved", awaiting_review: "Needs review", needs_info: "Needs info", blocked: "Blocked", running: "Running", error: "Error" };
     list.innerHTML = trips.map((t) => `
       <li class="trip-item" data-id="${esc(t.thread_id)}">
@@ -475,7 +492,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (del) {
       e.stopPropagation();
       if (!confirm("Delete this trip and its saved history? This can't be undone.")) return;
-      await fetch("/api/trips/" + del.dataset.del, { method: "DELETE" });
+      await api("/api/trips/" + del.dataset.del, { method: "DELETE" });
       if (current.threadId === del.dataset.del) newTrip();
       loadTrips();
       return;
@@ -510,7 +527,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const live = [h.tools.tavily && "Tavily", h.tools.aviationstack && "AviationStack", "Open-Meteo", "Wikipedia"].filter(Boolean);
     pill.textContent = `${h.llm} · ${live.join(", ")}${h.mcp ? " · MCP" : ""}`;
     pill.classList.toggle("live", !h.llm.startsWith("Rule"));
-    $("dbNote").textContent = `Trips are saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"} with LangGraph checkpoints.`;
+    $("dbNote").textContent = `Trips made in this browser are listed here (no sign-in). Send a trip's link to share it view-only. Saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"}.`;
   } catch { $("modePill").textContent = "Offline"; }
 
   loadTrips();
