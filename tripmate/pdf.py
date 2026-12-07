@@ -91,7 +91,11 @@ def _table(rows: list[list[Any]], widths: list[float], header: bool = True, high
 def _summary_and_tips(final_md: str) -> tuple[str, list[str]]:
     """First prose paragraph and the 'Before you go' bullets from the LLM write-up, if present."""
     summary, tips = "", []
-    blocks = re.split(r"\n\s*\n", final_md or "")
+    # Only the opening, before the first section heading (after an optional title), so a sentence from
+    # a later section like "Stay" is never used as the summary.
+    body = re.sub(r"^\s*#\s[^\n]*\n", "", final_md or "", count=1)
+    opening = re.split(r"^\s*#{1,6}\s", body, maxsplit=1, flags=re.M)[0]
+    blocks = re.split(r"\n\s*\n", opening)
     for b in blocks:
         b = b.strip()
         if b and not b.startswith(("#", "|", "-", "*", ">", "_", "---")) and len(b) > 60:
@@ -147,6 +151,7 @@ def build_trip_pdf(state: dict[str, Any]) -> bytes:
     story += [header, Spacer(1, 10)]
 
     summary, tips = _summary_and_tips(state.get("final_response") or "")
+    summary = summary or (state.get("itinerary") or {}).get("overview", "")
     if summary:
         story.append(P(summary))
     for a in state.get("assumptions") or []:

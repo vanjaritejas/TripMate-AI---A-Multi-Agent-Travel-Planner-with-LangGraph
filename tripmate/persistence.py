@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS trips (
     updated_at TEXT NOT NULL
 )
 """
+# Each browser has an anonymous owner id; trips saved before this existed have none.
+OWNER_DDL = "ALTER TABLE trips ADD COLUMN owner TEXT"
 
 
 def _now() -> str:
@@ -46,6 +48,7 @@ class Store:
             self.checkpointer.setup()
             with self.pool.connection() as conn:
                 conn.execute(TRIPS_DDL)
+                conn.execute(OWNER_DDL.replace("ADD COLUMN", "ADD COLUMN IF NOT EXISTS"))
         else:
             from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -56,6 +59,8 @@ class Store:
             self.checkpointer.setup()
             with self._lock:
                 self.conn.execute(TRIPS_DDL)
+                if "owner" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(trips)")}:
+                    self.conn.execute(OWNER_DDL)
                 self.conn.commit()
 
     def _exec(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
@@ -69,18 +74,19 @@ class Store:
             self.conn.commit()
             return rows
 
-    def create_trip(self, thread_id: str, query: str) -> None:
+    def create_trip(self, thread_id: str, query: str, owner: str | None = None) -> None:
         title = query.strip().split("\n")[0][:80]
         now = _now()
-        self._exec("INSERT INTO trips (thread_id, title, query, status, created_at, updated_at) VALUES (?,?,?,?,?,?)",
-                   (thread_id, title, query, "running", now, now))
+        self._exec("INSERT INTO trips (thread_id, title, query, status, created_at, updated_at, owner) "
+                   "VALUES (?,?,?,?,?,?,?)", (thread_id, title, query, "running", now, now, owner))
 
     def update_trip(self, thread_id: str, status: str, destination: str | None = None) -> None:
         self._exec("UPDATE trips SET status = ?, destination = COALESCE(?, destination), updated_at = ? "
                    "WHERE thread_id = ?", (status, destination, _now(), thread_id))
 
-    def list_trips(self, limit: int = 30) -> list[dict[str, Any]]:
-        return self._exec("SELECT * FROM trips ORDER BY updated_at DESC LIMIT ?", (limit,))
+    def list_trips(self, owner: str, limit: int = 30) -> list[dict[str, Any]]:
+        """Only the trips saved from one browser."""
+        return self._exec("SELECT * FROM trips WHERE owner = ? ORDER BY updated_at DESC LIMIT ?", (owner, limit))
 
     def get_trip(self, thread_id: str) -> dict[str, Any] | None:
         rows = self._exec("SELECT * FROM trips WHERE thread_id = ?", (thread_id,))

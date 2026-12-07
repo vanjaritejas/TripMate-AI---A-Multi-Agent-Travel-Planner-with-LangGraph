@@ -47,3 +47,26 @@ def test_clean_escapes_and_drops_unsupported_glyphs():
 def test_pdf_builds_without_flights():
     pdf = build_trip_pdf(STATE)
     assert pdf.startswith(b"%PDF") and len(pdf) > 3000
+
+
+def test_summary_ignores_later_sections():
+    md = """# Lisbon trip
+
+## Stay
+The Memmo Alfama hotel sits on a quiet lane with river views from the rooftop terrace and pool.
+
+## Before you go
+- Book Belem tower tickets online.
+"""
+    summary, tips = _summary_and_tips(md)
+    assert summary == "" and tips == ["Book Belem tower tickets online."]
+
+
+def test_summary_from_opening_without_title():
+    md = "Five easy days of trams, tiles and pastel de nata in Lisbon's oldest neighbourhoods and viewpoints.\n\n## Stay\nHotel text that is long enough to be picked up as a paragraph by mistake."
+    assert _summary_and_tips(md)[0].startswith("Five easy days")
+
+
+def test_pdf_falls_back_to_itinerary_overview():
+    state = {**STATE, "final_response": "## Stay\nOnly a hotel paragraph that is long enough to be mistaken for a summary."}
+    assert build_trip_pdf(state)[:4] == b"%PDF"
