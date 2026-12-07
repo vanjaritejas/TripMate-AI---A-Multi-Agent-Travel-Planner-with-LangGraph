@@ -107,8 +107,10 @@ def pipeline_diagram() -> Drawing:
     arrow(xs[0] + bw, mid + bh / 2, xs[1], mid + bh / 2)
     arrow(xs[1] + bw, mid + bh / 2, xs[2], mid + bh / 2)
     # blocked branch
-    box(xs[1], 18, bw, 28, "Stop", colors.HexColor("#fde8e8"), text_color=RED, sub="explain why")
+    box(xs[1], 18, bw, 28, "Stop", colors.HexColor("#fde8e8"), text_color=RED, sub="why + options")
     arrow(xs[1] + bw / 2, mid, xs[1] + bw / 2, 46, RED)
+    arrow(xs[2] + bw / 2, mid, xs[1] + bw - 4, 46, RED)  # supervisor: budget far too low
+    d.add(String(xs[2] + bw / 2 + 4, 76, "budget too low", fontName="Vera-Italic", fontSize=6.4, fillColor=RED))
     # parallel research
     rx, ry = 232, [166, 112, 58]
     for y, (label, sub, c) in zip(ry, [("Flights", "options + fares", blue), ("Hotels", "Tavily + LLM", teal),

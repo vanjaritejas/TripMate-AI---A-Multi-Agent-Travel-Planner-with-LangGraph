@@ -1,10 +1,10 @@
 # TripMate AI — Project Guide
 
-How it works, where it works best, and its limitations
+Work so far, architecture, pipeline, limitations and the roadmap
 
 **Live app:** https://tripmate-ai-wje7.onrender.com
 **Code:** https://github.com/vanjaritejas/TripMate-AI---A-Multi-Agent-Travel-Planner-with-LangGraph
-**State of this guide:** December 2026, `main` branch (46 automated tests passing)
+**State of this guide:** December 2026, `main` branch (65 automated tests passing, 18 pull requests merged)
 
 ---
 
@@ -13,9 +13,9 @@ How it works, where it works best, and its limitations
 You describe a trip in plain words, or fill in the search form. A team of AI agents then works through it:
 
 1. **Checks the request** is a genuine, safe travel request.
-2. **Reads the details:** origin, destination, dates, travellers, budget, hotel style, pace and interests.
+2. **Reads the details:** origin, destination, dates, travellers, budget, hotel style, pace and interests. If the budget can't cover even the cheapest version of the trip, it **stops here** and offers cheaper options you can start with one click.
 3. **Researches in parallel:** flights, hotels and weather.
-4. **Adds up costs** against your budget.
+4. **Adds up costs** against your budget and says how far over it is, with fixes or other options.
 5. **Writes a day-by-day itinerary.**
 6. **Pauses for your review.** You approve it, or ask for changes and only the affected agents run again.
 7. **Writes the final plan**, which you can download as a PDF.
@@ -24,7 +24,36 @@ Every trip is saved and can be reopened later.
 
 ---
 
-## 2. Pipeline
+## 2. Work so far
+
+The app was built in 18 pull requests, each one tested on the live site before the next one started.
+
+| Stage | Pull requests | What was added |
+| --- | --- | --- |
+| **1. Foundation** | #1–#4 | Multi-agent LangGraph planner (guardrail, supervisor, parallel flight/hotel/weather agents, budget, itinerary, human review, final plan), FastAPI streaming server, web page, PostgreSQL checkpoints, MCP servers, Docker + Render Blueprint deploy, README with live link |
+| **2. Making the model reliable** | #5–#7 | Groq calls fall back step by step (structured output → JSON mode → backup model → rules); the model decides borderline off-topic requests; the app asks Groq which models the key can use (fixed `model_not_found`) |
+| **3. Plan accuracy** | #8–#9 | Children counted as travellers; the final plan can't invent flights or prices; multi-place trips ("Vegas and Arizona" → base city + day trip); city nicknames ("vegas"); a hotel you name is looked up and listed first |
+| **4. Design** | #10–#15 | Cleaner high-contrast design and a clean PDF; travel-site style home page with AI search bar and trip search card; light mode by default with a dark toggle; photo destination cards with Wikimedia credits; red Fredoka "tripmate" logo in a glossy blue header |
+| **5. Docs** | #16 | This guide, in Markdown and PDF |
+| **6. Budget guard** | #17 | Trending cards start a plan in one click; stop early when the budget is far too low, with cheaper alternatives; tiered advice when a plan goes over budget |
+| **7. Speed** | #18 | A new plan went from about 22 s to 8 s; a budget-only change from about 35 s to under 1 s |
+
+### Problems solved along the way
+
+| Problem | Fix |
+| --- | --- |
+| Groq returned `model_not_found` for the configured models | Discover usable models from Groq's `/models` list and rank them |
+| Genuine trips blocked as "off topic" by keyword rules | Rules only block clear cases; the model decides borderline ones |
+| Final plan invented flights when no origin was given | Compact, fact-only payload and a stricter prompt |
+| "vegas" found Vegas, Peru | Alias table for common city nicknames |
+| Old cached page broke buttons after a deploy | `no-cache` headers on the web page and defensive JavaScript |
+| Wikipedia rate limits (HTTP 429) for photos | Fixed photos for the home-page cards; in-memory caching elsewhere |
+| PDF showed empty boxes for stars and arrows | Replace characters the PDF font can't draw |
+| Slow plans and slow budget changes | Fewer model calls, parallel lookups, and a fast path that re-runs only the budget agent |
+
+---
+
+## 3. Pipeline
 
 ```mermaid
 flowchart TD
@@ -32,6 +61,8 @@ flowchart TD
     G -->|blocked| X["Stop and explain why"]
     G -->|passes| S["Supervisor"]
     S -->|missing destination| Q["Ask for more info"]
+    S -->|budget far too low| A["Stop with cheaper options"]
+    S -->|budget-only change| B
     S --> F["Flight agent"] & H["Hotel agent"] & W["Weather agent"]
     F --> B["Budget agent"]
     H --> B
@@ -48,16 +79,16 @@ flowchart TD
 | Step | Job | Uses an LLM? | Data sources |
 | --- | --- | --- | --- |
 | **Guardrail** | Blocks prompt injection, unsafe and off-topic requests. Rules run first; the model decides borderline "is this travel?" cases. | Yes (structured) | — |
-| **Supervisor** | Extracts trip details, finds the destination on a map, splits multi-place trips ("Vegas and Arizona" → base + day trip), chooses which agents run. On a revision it re-runs only the agents your feedback affects. | Yes (structured), with rules as backup | Open-Meteo geocoding |
-| **Flight agent** | Three round-trip options (nonstop, 1 stop, 2 stops) with a recommendation. | No | AviationStack (if key set) + distance-based fare estimate |
+| **Supervisor** | Extracts trip details, finds the destination on a map, splits multi-place trips ("Vegas and Arizona" → base + day trip), and checks the budget can cover the cheapest version of the trip (if not, it stops with alternatives). Chooses which agents run; on a revision it re-runs only the agents your feedback affects, and a budget-only change goes straight to the budget agent. | Yes (structured) for new requests; rules for revisions | Open-Meteo geocoding, built-in cost model |
+| **Flight agent** | Three round-trip options (nonstop, 1 stop, 2 stops) with a recommendation. | No | AviationStack (real airlines and flight numbers) + distance-based fare estimate |
 | **Hotel agent** | 3–5 hotels in your style; a hotel you name is looked up and listed first. | Yes (summarises search results) | Tavily web search |
 | **Weather agent** | Daily weather with rain, heat and cold alerts. | No | Open-Meteo forecast or historical data |
-| **Budget agent** | Cost breakdown, total vs your budget, saving suggestions. | Only for one saving tip | Built-in cost model |
-| **Itinerary agent** | Day-by-day plan, light first/last days, indoor sights on rainy days, pace respected. | Yes (structured) | Tavily + Wikipedia nearby sights |
+| **Budget agent** | Cost breakdown and total vs your budget. Within or up to 10% over: small tweaks. 10–40% over: suggested changes. More than 40% over: other options (budget hotels, skip flights, fewer nights, a realistic budget), each startable in one click. | No | Built-in cost model |
+| **Itinerary agent** | Day-by-day plan, light first/last days, indoor sights on rainy days, pace respected. Fetches Wikipedia and Tavily at the same time. | Yes (structured) | Tavily + Wikipedia nearby sights |
 | **Review** | Pauses the workflow (LangGraph `interrupt`) until you approve or request changes. Up to 5 revisions. | No | You |
 | **Final response** | Writes the approved plan with "Before you go" tips. | Yes (text) | All of the above |
 
-The flight, hotel and weather agents run **at the same time**, so a full plan usually takes 10–25 seconds with a model, and about 2–5 seconds in rule-based mode.
+The flight, hotel and weather agents run **at the same time**. On the live site a new plan takes about **8 seconds** to reach the review step, and a budget-only change takes **under 1 second**. Rule-based mode (no model) takes about 2–5 seconds.
 
 ### Shared state (`TravelState`)
 
@@ -68,6 +99,8 @@ All agents read and write one shared record. Key fields:
 | `user_query` | Your original request |
 | `guardrail` | Allowed or blocked, and why |
 | `constraints` | Dates, nights, travellers, budget, currency, hotel style, pace, interests, named hotel, extra places |
+| `assumptions` | Defaults the supervisor filled in (for example dates) |
+| `budget_options` | Cheaper alternatives when the budget is too low or far exceeded |
 | `origin_place`, `destination_place` | Map coordinates, country, airport code |
 | `selected_agents` | Which agents the supervisor chose this round |
 | `flight_results`, `hotel_results`, `weather`, `budget`, `itinerary` | Each agent's output |
@@ -77,7 +110,7 @@ All agents read and write one shared record. Key fields:
 
 ---
 
-## 3. Models
+## 4. Models
 
 ### Language model
 
@@ -90,7 +123,7 @@ All agents read and write one shared record. Key fields:
 | Temperature | 0.3 (fairly consistent answers) |
 | Max output | 2,048 tokens per call |
 | Timeout / retries | 60 seconds, 3 retries |
-| Calls per trip | About 4–7 (guardrail, supervisor, hotels, itinerary, final, plus one tip if over budget, plus one routing call per revision) |
+| Calls per trip | About 5–6: guardrail, supervisor, hotels, itinerary, final; one more for destination ideas when the budget is far too low. Revisions are read by rules, and a budget-only change makes no model calls. |
 
 ### How each call is protected
 
@@ -108,11 +141,11 @@ Every model call falls back step by step, so the app never breaks because of the
 | **Open-Meteo** | City search, geocoding, weather forecast and history | No |
 | **Wikipedia** | Nearby sights; destination photos (free licences only, with credits) | No |
 | **Tavily** | Real hotel names and "things to do" research | Yes (`TAVILY_API_KEY`) |
-| **AviationStack** | Real airlines and flight numbers on a route (no fares) | Yes, optional (not set on the live site) |
+| **AviationStack** | Real airlines and flight numbers on a route (no fares) | Yes, optional (set on the live site) |
 
 ---
 
-## 4. Where it works best
+## 5. Where it works best
 
 TripMate gives its best plans when:
 
@@ -133,7 +166,7 @@ Example requests that work very well:
 
 ---
 
-## 5. Limitations
+## 6. Limitations
 
 ### Prices and booking
 
@@ -172,7 +205,7 @@ Example requests that work very well:
 
 ---
 
-## 6. Code structure
+## 7. Code structure
 
 ```
 tripmate-ai/
@@ -182,6 +215,7 @@ tripmate-ai/
 │   ├── agents.py             All agents: guardrail, supervisor, flight, hotel, weather,
 │   │                         budget, itinerary, review, final response
 │   ├── parsing.py            Rule-based request parsing and guardrail rules
+│   ├── budgeting.py          Cost estimates, budget precheck, over-budget tiers, alternatives
 │   ├── llm.py                Groq / Claude access, model discovery and fallbacks
 │   ├── toolbox.py            Runs tools directly or through MCP servers
 │   ├── persistence.py        PostgreSQL or SQLite: checkpoints + saved-trips table
@@ -200,8 +234,9 @@ tripmate-ai/
 │       └── flights_server.py Local flights MCP server (FastMCP)
 ├── server/app.py             FastAPI app: streaming API, PDF, photos, city search, web page
 ├── web/                      Front end: index.html, styles.css, app.js (no build step)
-├── tests/                    46 tests: parsing, guardrail, workflow, LLM fallbacks, PDF, photos
+├── tests/                    65 tests: parsing, guardrail, workflow, LLM fallbacks, budget, PDF, photos
 ├── scripts/cli.py            Run a trip from the command line
+├── scripts/build_guide_pdf.py  Builds this guide's PDF
 ├── Dockerfile, render.yaml   Deployment (Render Blueprint: web service + PostgreSQL)
 └── requirements.txt          Pinned Python dependencies
 ```
@@ -249,11 +284,45 @@ tripmate-ai/
 
 ---
 
-## 7. Ideas for next steps
+## 8. Roadmap: next phases
 
-1. **Live prices and booking:** connect a flight and hotel API (for example Duffel) behind the existing approval step, re-checking prices before booking.
-2. **User accounts** so each person only sees their own trips.
-3. **True multi-city trips** with hotel changes and transport between cities.
-4. **A persistent database plan** so saved trips don't expire.
-5. **Better PDF summary:** take the summary only from the opening of the write-up (today it can pick a hotel sentence).
-6. **Evaluation set:** 30–50 sample requests with expected results, run automatically on every change.
+Each phase is one or two pull requests, tested on the live site before the next starts.
+
+| Phase | Goal | New keys or cost? |
+| --- | --- | --- |
+| **1. Make it solid** | Fix known issues, add automated checks, keep each visitor's trips private | No |
+| **2. Richer plans** | Map, calendar export, share links, packing list, local currency | No |
+| **3. Smarter agents** | Edit a plan by chat, measure plan quality, remember preferences | Optional (tracing service) |
+| **4. Real prices** | Live flight and hotel prices instead of estimates | Yes (booking API, test mode) |
+| **5. Full product** | Sign-in, private trips, always-on hosting | Yes (paid hosting) |
+
+### Phase 1 — Make it solid
+
+- **Fix the PDF summary:** take it only from the opening of the write-up (today it can pick a hotel sentence).
+- **GitHub Actions CI:** run all tests on every pull request, with a "tests passing" badge in the README.
+- **"My trips" per browser:** an anonymous ID per browser, so visitors no longer see or delete each other's trips (no login needed).
+- **Wake-up screen:** a friendly "waking up…" message while the free server starts after sleeping.
+
+### Phase 2 — Richer plans
+
+- **Day-by-day map** with pins for each day's sights (OpenStreetMap + Leaflet, free).
+- **Calendar export** (`.ics`) and a **read-only share link** for a trip.
+- **Packing list** from the forecast and planned activities.
+- **Prices in your own currency** throughout the plan.
+
+### Phase 3 — Smarter agents
+
+- **Chat edits:** "swap day 2 and 3", "add a beach day" change only that part of the plan.
+- **Evaluation suite:** 30–50 sample requests with expected results, scored automatically (rules plus an LLM judge) on every change, with tracing of each agent step.
+- **Preference memory:** remember pace, budget style and interests between trips.
+- **True multi-city trips** with hotel changes and transport between cities.
+
+### Phase 4 — Real prices
+
+- Connect a flight and hotel API in test mode (for example Duffel) behind the existing review step, re-checking prices before showing them, with caching to stay inside free limits.
+
+### Phase 5 — Full product
+
+- **User accounts** (for example Google sign-in) with private saved trips.
+- **Paid hosting and database** so the site never sleeps and trips never expire.
+- **Booking** behind an extra approval step.
