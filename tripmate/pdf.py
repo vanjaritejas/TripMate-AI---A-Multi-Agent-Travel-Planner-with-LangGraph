@@ -97,7 +97,8 @@ def _summary_and_tips(final_md: str) -> tuple[str, list[str]]:
     opening = re.split(r"^\s*#{1,6}\s", body, maxsplit=1, flags=re.M)[0]
     blocks = re.split(r"\n\s*\n", opening)
     for b in blocks:
-        b = b.strip()
+        # Drop a leading label line such as "**Summary**" or "*Overview:*" that models often add.
+        b = re.sub(r"^\s*[*_]{1,2}[^*_\n]{1,30}?:?[*_]{1,2}:?[ \t]*\n", "", b.strip()).strip()
         if b and not b.startswith(("#", "|", "-", "*", ">", "_", "---")) and len(b) > 60:
             summary = b
             break
