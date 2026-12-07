@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from . import budgeting, llm
 from .config import settings
+from .mapping import day_map
 from .parsing import TO_USD, agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
 from .toolbox import call_tool
@@ -462,7 +463,7 @@ def _fallback_itinerary(state: TravelState, sights: list[dict[str, Any]]) -> dic
         "overview": f"{c['nights'] + 1} days in {d['name']} at a {c['pace']} pace"
                     + (f", focused on {', '.join(c['interests'])}." if c.get("interests") else "."),
         "days": days,
-        "sights": sights[:12],
+        "sights": sights[:15],
         "source": "Wikipedia geosearch + rule-based planner",
     }
 
@@ -485,7 +486,8 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
             ItineraryPlan,
             "You are an expert local travel planner. Build a realistic day-by-day itinerary. Day 1 is arrival "
             "and the last day is departure, so keep them light. Group nearby sights, respect the pace, put indoor "
-            "activities on rainy days, and name specific real places. Apply all traveller feedback. If "
+            "activities on rainy days, and name specific real places, using the exact names from nearby_sights when you "
+            "include one. Apply all traveller feedback. If "
             "extra_destinations are given, include a realistic day trip (or overnight note) for each.",
             json.dumps({
                 "destination": f"{d['name']}, {d.get('country', '')}",
@@ -506,11 +508,12 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
         )
         calls = 1
         if plan and plan.days:
-            itinerary = {**plan.model_dump(), "sights": sights[:12],
+            itinerary = {**plan.model_dump(), "sights": sights[:15],
                          "source": "LLM planner + " + ("Tavily + " if research else "") + "Wikipedia"}
     if itinerary is None:
         itinerary = _fallback_itinerary(state, list(sights))
     itinerary["research_links"] = [{"title": r["title"], "url": r["url"]} for r in research[:5]]
+    itinerary["map"] = day_map(itinerary, d)
     return {"itinerary": itinerary, "llm_calls": calls,
             "trace": _trace("itinerary", f"{len(itinerary['days'])}-day plan ready.", t0, tool=itinerary["source"])}
 
