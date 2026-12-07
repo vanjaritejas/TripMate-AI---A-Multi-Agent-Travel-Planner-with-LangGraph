@@ -70,3 +70,10 @@ def test_summary_from_opening_without_title():
 def test_pdf_falls_back_to_itinerary_overview():
     state = {**STATE, "final_response": "## Stay\nOnly a hotel paragraph that is long enough to be mistaken for a summary."}
     assert build_trip_pdf(state)[:4] == b"%PDF"
+
+
+def test_summary_after_bold_label():
+    md = ("# Lisbon, Portugal - 4-Day Getaway  \n*January 6 - 9 2027 | 2 travelers*\n\n**Summary**  \n"
+          "Enjoy a short, indulgent escape to Lisbon with markets, tasca lunches and world-class museums.\n\n---\n\n"
+          "## Stay  \nBoth hotels are centrally located, offering easy access to the sights on your itinerary.")
+    assert _summary_and_tips(md)[0].startswith("Enjoy a short, indulgent escape")
