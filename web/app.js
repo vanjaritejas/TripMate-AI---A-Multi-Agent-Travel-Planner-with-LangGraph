@@ -82,6 +82,7 @@ function renderAll(state) {
   renderWeather(s);
   renderBudget(s);
   renderItinerary(s);
+  renderMap(s);
 }
 
 const photoCache = {};
@@ -227,6 +228,74 @@ function renderItinerary(s) {
       ...(it.sights || []).slice(0, 6).map((l) => `<a href="${safeUrl(l.url)}" target="_blank" rel="noopener">${esc(l.name)} ↗</a>`),
     ].join("")}</div>` : "") +
     `<div class="source">${esc(it.source)}</div>`;
+}
+
+// ------------------------------------------------------------------ day map
+// Leaflet + OpenStreetMap tiles, loaded only when a plan has places to show.
+const DAY_COLORS = ["#e11d48", "#2563eb", "#0d9488", "#ea580c", "#7c3aed", "#db2777", "#0891b2", "#65a30d"];
+const LEAFLET = "https://unpkg.com/leaflet@1.9.4/dist/leaflet";
+let mapView = null, leafletLoading = null;
+
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (leafletLoading) return leafletLoading;
+  leafletLoading = new Promise((ok, fail) => {
+    document.head.appendChild(Object.assign(document.createElement("link"), {
+      rel: "stylesheet", href: LEAFLET + ".css", integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=", crossOrigin: "" }));
+    document.head.appendChild(Object.assign(document.createElement("script"), {
+      src: LEAFLET + ".js", integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=", crossOrigin: "",
+      onload: ok, onerror: () => { leafletLoading = null; fail(new Error("Map library failed to load")); } }));
+  });
+  return leafletLoading;
+}
+
+function renderMap(s) {
+  const el = $("mapCard"), m = s.itinerary && s.itinerary.map;
+  if (!m || !(m.points || []).length) { el.classList.add("hidden"); el.dataset.key = ""; return; }
+  el.classList.remove("hidden");
+  const key = JSON.stringify(m);
+  if (el.dataset.key === key && el.querySelector(".leaflet-container")) return; // unchanged: keep the user's zoom
+  el.dataset.key = key;
+  const days = [...new Set(m.points.filter((p) => p.day).map((p) => p.day))].sort((a, b) => a - b);
+  const nearby = m.points.some((p) => !p.day);
+  const chip = (val, label, color) => `<button type="button" class="chip chip-sm${val === "all" ? " active" : ""}" data-mapday="${val}">` +
+    `${color ? `<i class="dot" style="background:${color}"></i>` : ""}${label}</button>`;
+  el.innerHTML = cardHead("📍", "var(--c-itin)", "Map", `<span class="tag">${m.points.length} places</span>`) +
+    `<div class="map-filters">${chip("all", "All")}${days.map((d) => chip(d, "Day " + d, DAY_COLORS[(d - 1) % DAY_COLORS.length])).join("")}` +
+    `${nearby ? chip("nearby", "Also nearby", "#94a3b8") : ""}</div>` +
+    `<div class="map" id="mapBox" role="region" aria-label="Map of places in this plan"></div>` +
+    `<div class="source">Numbered pins are on that day's plan; grey pins are other sights nearby. Places from Wikipedia · map © OpenStreetMap contributors</div>`;
+  loadLeaflet().then(() => drawMap(m)).catch(() => { const b = $("mapBox"); if (b) b.innerHTML = '<p class="muted small map-error">The map could not load. Check your connection and reopen the trip.</p>'; });
+}
+
+function drawMap(m) {
+  const box = $("mapBox");
+  if (!box || !window.L) return;
+  if (mapView) { mapView.remove(); mapView = null; }
+  mapView = L.map(box, { scrollWheelZoom: false }).setView([m.center.lat, m.center.lon], 13);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(mapView);
+  const markers = m.points.map((p) => {
+    const color = p.day ? DAY_COLORS[(p.day - 1) % DAY_COLORS.length] : "#94a3b8";
+    const icon = L.divIcon({ className: "pin", html: `<span style="background:${color}">${p.day || ""}</span>`, iconSize: [26, 26], iconAnchor: [13, 13], popupAnchor: [0, -12] });
+    const mk = L.marker([p.lat, p.lon], { icon, title: p.name, alt: p.name }).bindPopup(
+      `<b>${esc(p.name)}</b> <span class="muted">${p.day ? "· Day " + p.day : "· nearby"}</span>` +
+      (p.description ? `<br>${esc(p.description)}` : "") +
+      (p.url ? `<br><a href="${safeUrl(p.url)}" target="_blank" rel="noopener">Wikipedia ↗</a>` : ""));
+    mk.day = p.day;
+    return mk;
+  });
+  const layer = L.layerGroup(markers).addTo(mapView);
+  const fit = (list) => { if (list.length) mapView.fitBounds(L.latLngBounds(list.map((x) => x.getLatLng())).pad(0.15), { maxZoom: 15 }); };
+  fit(markers);
+  $("mapCard").querySelectorAll("[data-mapday]").forEach((btn) => btn.addEventListener("click", () => {
+    const d = btn.dataset.mapday;
+    $("mapCard").querySelectorAll("[data-mapday]").forEach((b) => b.classList.toggle("active", b === btn));
+    const shown = markers.filter((mk) => d === "all" || (d === "nearby" ? !mk.day : String(mk.day) === d));
+    layer.clearLayers();
+    shown.forEach((mk) => layer.addLayer(mk));
+    fit(shown);
+  }));
 }
 
 function renderFinal(text) {

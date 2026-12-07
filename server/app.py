@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from tripmate.config import settings
 from tripmate.graph import build_graph
 from tripmate.llm import llm_label
+from tripmate.mapping import day_map
 from tripmate.pdf import build_trip_pdf
 from tripmate.tools.geo import search_places
 from tripmate.tools.photos import destination_photo
@@ -95,8 +96,12 @@ def _snapshot(thread_id: str) -> dict[str, Any]:
         ("needs_info" if values["guardrail"].get("category") in ("missing_info", "budget_too_low") else "blocked")
         if values.get("guardrail") and not values["guardrail"].get("allowed") else
         "completed" if values.get("final_response") else "running")
+    state = {k: values.get(k) for k in STATE_KEYS}
+    it = state.get("itinerary")
+    if it and "map" not in it:  # plans made before the map existed
+        state["itinerary"] = {**it, "map": day_map(it, state.get("destination_place"))}
     return {"thread_id": thread_id, "status": status, "pending_review": pending[0] if pending else None,
-            "state": {k: values.get(k) for k in STATE_KEYS}}
+            "state": state}
 
 
 def _line(obj: dict[str, Any]) -> str:
