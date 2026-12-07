@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from . import budgeting, llm
 from .config import settings
 from .mapping import day_map
+from .tools.landmarks import landmark_points
 from .parsing import TO_USD, agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
 from .toolbox import call_tool
@@ -487,7 +488,7 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
             "You are an expert local travel planner. Build a realistic day-by-day itinerary. Day 1 is arrival "
             "and the last day is departure, so keep them light. Group nearby sights, respect the pace, put indoor "
             "activities on rainy days, and name specific real places, using the exact names from nearby_sights when you "
-            "include one. Apply all traveller feedback. If "
+            "include one. Write each place name in **bold** (e.g. **Colosseum**). Apply all traveller feedback. If "
             "extra_destinations are given, include a realistic day trip (or overnight note) for each.",
             json.dumps({
                 "destination": f"{d['name']}, {d.get('country', '')}",
@@ -513,6 +514,7 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
     if itinerary is None:
         itinerary = _fallback_itinerary(state, list(sights))
     itinerary["research_links"] = [{"title": r["title"], "url": r["url"]} for r in research[:5]]
+    itinerary["landmarks"] = landmark_points(itinerary.get("days") or [], d)
     itinerary["map"] = day_map(itinerary, d)
     return {"itinerary": itinerary, "llm_calls": calls,
             "trace": _trace("itinerary", f"{len(itinerary['days'])}-day plan ready.", t0, tool=itinerary["source"])}

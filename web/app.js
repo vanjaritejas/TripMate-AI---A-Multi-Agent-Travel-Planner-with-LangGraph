@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rich = (s) => esc(s).replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>"); // **place names** from the planner
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
 const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString();
 const fmtDate = (iso, opts = { month: "short", day: "numeric" }) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, opts) : "");
@@ -214,13 +215,13 @@ function renderItinerary(s) {
        <div class="day">
          <div class="day-num"><b>${d.day}</b><span>${esc(fmtDate(d.date, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
          <div class="day-body">
-           <h4>${esc(d.title)}</h4>
+           <h4>${rich(d.title)}</h4>
            <div class="slots">
-             <div class="slot"><em>Morning</em>${esc(d.morning)}</div>
-             <div class="slot"><em>Afternoon</em>${esc(d.afternoon)}</div>
-             <div class="slot"><em>Evening</em>${esc(d.evening)}</div>
+             <div class="slot"><em>Morning</em>${rich(d.morning)}</div>
+             <div class="slot"><em>Afternoon</em>${rich(d.afternoon)}</div>
+             <div class="slot"><em>Evening</em>${rich(d.evening)}</div>
            </div>
-           ${d.tip ? `<div class="day-tip">${esc(d.tip)}</div>` : ""}
+           ${d.tip ? `<div class="day-tip">${rich(d.tip)}</div>` : ""}
          </div>
        </div>`).join("")}</div>` +
     ((it.research_links || []).length || (it.sights || []).length ? `<div class="links">${[
