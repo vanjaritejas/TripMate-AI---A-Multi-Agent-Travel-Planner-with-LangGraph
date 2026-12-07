@@ -450,3 +450,16 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .alt-btn span { font-size: 12.5px; color: var(--muted); }
 .alt-btn em { font-style: normal; font-size: 12.5px; font-weight: 700; color: var(--accent); margin-top: 2px; }
 .notice .alt-list { margin-top: 14px; }
+
+/* Day map */
+.map-card { margin-top: 18px; }
+.map-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
+.map-filters .chip { display: inline-flex; align-items: center; gap: 6px; }
+.map-filters .chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.map-filters .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.map { height: 380px; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; z-index: 0; background: var(--surface-2); }
+.map-error { padding: 16px; }
+.pin span { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font: 700 12px/1 Inter, system-ui, sans-serif;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.leaflet-popup-content { font: 13px/1.45 Inter, system-ui, sans-serif; }
+@media (max-width: 640px) { .map { height: 300px; } }
