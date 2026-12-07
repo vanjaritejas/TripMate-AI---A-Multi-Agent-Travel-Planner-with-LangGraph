@@ -50,6 +50,32 @@ def _check_rate(request: Request) -> None:
     q.append(now)
 
 
+# ------------------------------------------------------------- trip ownership
+# Each browser keeps a random id (no sign-in) and sends it with every request. The list only shows
+# that browser's trips, and only it can review or delete them. A trip link still opens read-only
+# anywhere, so a plan can be shared by sending its URL.
+OWNER_HEADER = "x-tripmate-owner"
+_OWNER_ID = re.compile(r"^[A-Za-z0-9-]{16,64}$")
+
+
+def _owner(request: Request) -> str | None:
+    value = request.headers.get(OWNER_HEADER, "").strip()
+    return value if _OWNER_ID.match(value) else None
+
+
+def _is_mine(trip: dict[str, Any], request: Request) -> bool:
+    return trip.get("owner") is None or trip["owner"] == _owner(request)  # trips from before owners stay open
+
+
+def _own_trip(thread_id: str, request: Request) -> dict[str, Any]:
+    trip = store.get_trip(thread_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    if not _is_mine(trip, request):
+        raise HTTPException(403, "This trip was made in another browser, so it can only be viewed here.")
+    return trip
+
+
 # --------------------------------------------------------------------- helpers
 STATE_KEYS = ("user_query", "guardrail", "constraints", "origin_place", "destination_place", "assumptions",
               "selected_agents", "flight_results", "hotel_results", "weather", "budget", "budget_options", "itinerary",
@@ -145,14 +171,13 @@ def photo(name: str, country: str = "", lat: float | None = None, lon: float | N
 def create_trip(body: TripRequest, request: Request) -> StreamingResponse:
     _check_rate(request)
     thread_id = uuid.uuid4().hex
-    store.create_trip(thread_id, body.query)
+    store.create_trip(thread_id, body.query, _owner(request))
     return _stream(_run(thread_id, {"user_query": body.query.strip(), "revision_count": 0, "feedback": []}))
 
 
 @app.post("/api/trips/{thread_id}/review")
 def review_trip(thread_id: str, body: ReviewRequest, request: Request) -> StreamingResponse:
-    if not store.get_trip(thread_id):
-        raise HTTPException(404, "Trip not found")
+    _own_trip(thread_id, request)
     snap = _snapshot(thread_id)
     if snap["status"] != "awaiting_review":
         raise HTTPException(409, f"Trip is {snap['status']}, not awaiting review")
@@ -164,8 +189,9 @@ def review_trip(thread_id: str, body: ReviewRequest, request: Request) -> Stream
 
 
 @app.get("/api/trips")
-def list_trips() -> list[dict[str, Any]]:
-    trips = store.list_trips()
+def list_trips(request: Request) -> list[dict[str, Any]]:
+    owner = _owner(request)
+    trips = store.list_trips(owner) if owner else []
     for t in trips:
         if t["status"] == "blocked":  # saved before "needs_info" existed: recompute once and store it
             fresh = _snapshot(t["thread_id"])["status"]
@@ -176,11 +202,13 @@ def list_trips() -> list[dict[str, Any]]:
 
 
 @app.get("/api/trips/{thread_id}")
-def get_trip(thread_id: str) -> dict[str, Any]:
+def get_trip(thread_id: str, request: Request) -> dict[str, Any]:
     trip = store.get_trip(thread_id)
     if not trip:
         raise HTTPException(404, "Trip not found")
-    return {**_snapshot(thread_id), "trip": trip}
+    mine = _is_mine(trip, request)
+    trip = {k: v for k, v in trip.items() if k != "owner"}
+    return {**_snapshot(thread_id), "trip": trip, "mine": mine}
 
 
 @app.get("/api/trips/{thread_id}/pdf")
@@ -196,9 +224,8 @@ def trip_pdf(thread_id: str) -> Response:
 
 
 @app.delete("/api/trips/{thread_id}")
-def delete_trip(thread_id: str) -> dict[str, bool]:
-    if not store.get_trip(thread_id):
-        raise HTTPException(404, "Trip not found")
+def delete_trip(thread_id: str, request: Request) -> dict[str, bool]:
+    _own_trip(thread_id, request)
     store.delete_trip(thread_id)
     return {"deleted": True}
 
