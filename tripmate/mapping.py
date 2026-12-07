@@ -51,10 +51,17 @@ def day_map(itinerary: Optional[dict[str, Any]], destination: Optional[dict[str,
     days = itinerary.get("days") or []
     texts = [(d.get("day"), " ".join(str(d.get(k) or "") for k in ("title", "morning", "afternoon", "evening", "tip")))
              for d in days]
-    points = []
+    # Landmarks the plan names in bold (already tied to a day) come first; nearby sights fill in around them.
+    points = [{k: lm.get(k) for k in ("name", "lat", "lon", "url", "description", "day")}
+              for lm in itinerary.get("landmarks") or [] if lm.get("lat") is not None]
+    landmark_pins = list(points)
+    taken = {_norm(lm.get("title") or lm.get("name", "")) for lm in itinerary.get("landmarks") or []}
     for s in itinerary.get("sights") or []:
         if s.get("lat") is None or s.get("lon") is None:
             continue
+        if _norm(s.get("name", "")) in taken or any(
+                abs(s["lat"] - p["lat"]) < 0.0006 and abs(s["lon"] - p["lon"]) < 0.0008 for p in landmark_pins):
+            continue  # same place as a landmark pin
         day = next((n for n, text in texts if _mentions(text, s.get("name", ""), city)), None)
         points.append({"name": s.get("name", ""), "lat": s["lat"], "lon": s["lon"], "url": s.get("url", ""),
                        "description": s.get("description", ""), "day": day})
