@@ -23,6 +23,7 @@ from tripmate.config import settings
 from tripmate.graph import build_graph
 from tripmate.llm import llm_label
 from tripmate.mapping import day_map
+from tripmate.ics import build_trip_ics
 from tripmate.pdf import build_trip_pdf
 from tripmate.tools.geo import search_places
 from tripmate.tools.photos import destination_photo
@@ -226,6 +227,19 @@ def trip_pdf(thread_id: str) -> Response:
     name = re.sub(r"[^a-z0-9]+", "-", (state.get("destination_place") or {}).get("name", "trip").lower()).strip("-")
     return Response(build_trip_pdf(state), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="tripmate-{name or "trip"}.pdf"'})
+
+
+@app.get("/api/trips/{thread_id}/ics")
+def trip_ics(thread_id: str, request: Request) -> Response:
+    if not store.get_trip(thread_id):
+        raise HTTPException(404, "Trip not found")
+    state = _snapshot(thread_id)["state"]
+    if not state.get("itinerary"):
+        raise HTTPException(409, "This trip has no plan yet")
+    name = re.sub(r"[^a-z0-9]+", "-", (state.get("destination_place") or {}).get("name", "trip").lower()).strip("-")
+    url = str(request.base_url).rstrip("/") + f"/trip/{thread_id}"
+    return Response(build_trip_ics(state, uid_base=thread_id, url=url), media_type="text/calendar; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="tripmate-{name or "trip"}.ics"'})
 
 
 @app.delete("/api/trips/{thread_id}")

@@ -586,6 +586,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!current.threadId) { e.preventDefault(); return; }
     $("pdfBtn").href = `/api/trips/${current.threadId}/pdf`;
   });
+  $("icsBtn")?.addEventListener("click", (e) => {
+    if (!current.threadId) { e.preventDefault(); return; }
+    $("icsBtn").href = `/api/trips/${current.threadId}/ics`;
+  });
+  $("shareBtn")?.addEventListener("click", async () => {
+    if (!current.threadId) return;
+    const link = `${location.origin}/trip/${current.threadId}`;
+    try { await navigator.clipboard.writeText(link); toast("Link copied: anyone with it can view this plan"); }
+    catch { window.prompt("Copy this link:", link); }
+  });
   window.addEventListener("popstate", () => {
     const m = location.pathname.match(/^\/trip\/([\w-]+)/);
     m ? openTrip(m[1]) : newTrip();
