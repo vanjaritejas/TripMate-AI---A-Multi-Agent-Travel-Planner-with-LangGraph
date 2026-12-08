@@ -70,3 +70,10 @@ def test_old_database_gets_owner_column(tmp_path, monkeypatch):
     store = importlib.reload(persistence).Store()
     assert store.get_trip("old")["owner"] is None
     assert store.list_trips(ME) == []
+
+
+def test_ics_needs_a_plan(client):
+    c, store = client
+    assert c.get("/api/trips/nope/ics").status_code == 404
+    store.create_trip("t-empty", "Paris for 3 nights", ME)
+    assert c.get("/api/trips/t-empty/ics").status_code == 409
