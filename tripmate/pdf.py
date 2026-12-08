@@ -213,12 +213,31 @@ def build_trip_pdf(state: dict[str, Any]) -> bytes:
     b = state.get("budget") or {}
     if b.get("lines"):
         story.append(P("Budget", "h2"))
-        rows = [["Category", "Amount (USD, est.)"]] + [[x["category"], f"${x['amount']:,.0f}"] for x in b["lines"]]
-        rows.append([P("Estimated total", "cellb"), P(f"${b['total_usd']:,.0f}  (${b['per_person_usd']:,.0f} per person)", "cellb")])
-        story.append(_table(rows, [width * .6, width * .4]))
+        m = state.get("money") or {}
+        home, rate = m.get("home"), (m.get("rates") or {}).get(m.get("home"))
+        if home and home != "USD" and rate:
+            conv = lambda usd: f"{home} {usd * rate:,.0f}"  # noqa: E731
+            rows = [["Category", "Amount (USD, est.)", f"In {home}"]] + \
+                   [[x["category"], f"${x['amount']:,.0f}", conv(x["amount"])] for x in b["lines"]]
+            rows.append([P("Estimated total", "cellb"), P(f"${b['total_usd']:,.0f}", "cellb"),
+                         P(f"{conv(b['total_usd'])}  ({conv(b['per_person_usd'])} pp)", "cellb")])
+            story.append(_table(rows, [width * .44, width * .24, width * .32]))
+        else:
+            rows = [["Category", "Amount (USD, est.)"]] + [[x["category"], f"${x['amount']:,.0f}"] for x in b["lines"]]
+            rows.append([P("Estimated total", "cellb"),
+                         P(f"${b['total_usd']:,.0f}  (${b['per_person_usd']:,.0f} per person)", "cellb")])
+            story.append(_table(rows, [width * .6, width * .4]))
+        local = m.get("local")
+        if local and local != "USD" and (m.get("rates") or {}).get(local):
+            story.append(Spacer(1, 4))
+            story.append(P(f"Local money: {m.get('country')} uses {local}. 1 USD = {m['rates'][local]:,.2f} {local} "
+                           f"({m.get('source')}{', ' + m['date'] if m.get('date') else ''}).", "small"))
         if b.get("budget_usd"):
             story.append(Spacer(1, 4))
-            story.append(P(f"Your budget: about ${b['budget_usd']:,.0f}. {b.get('message', '')}", "small"))
+            cur = (state.get("constraints") or {}).get("currency") or "USD"
+            stated = f"{cur} {b['budget_original']:,.0f} (about ${b['budget_usd']:,.0f})" \
+                if cur != "USD" and b.get("budget_original") else f"about ${b['budget_usd']:,.0f}"
+            story.append(P(f"Your budget: {stated}. {b.get('message', '')}", "small"))
         for alt in b.get("alternatives") or []:
             story.append(P(f"•  Option — {alt['label']}: {alt['detail']}", "small"))
         for s in b.get("suggestions") or []:

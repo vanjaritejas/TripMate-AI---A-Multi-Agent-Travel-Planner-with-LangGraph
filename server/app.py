@@ -25,6 +25,7 @@ from tripmate.llm import llm_label
 from tripmate.mapping import day_map
 from tripmate.ics import build_trip_ics
 from tripmate.packing import packing_list
+from tripmate.tools.fx import money_info
 from tripmate.pdf import build_trip_pdf
 from tripmate.tools.geo import search_places
 from tripmate.tools.photos import destination_photo
@@ -103,6 +104,7 @@ def _snapshot(thread_id: str) -> dict[str, Any]:
     if it and "map" not in it:  # plans made before the map existed
         state["itinerary"] = {**it, "map": day_map(it, state.get("destination_place"))}
     state["packing"] = packing_list(state)
+    state["money"] = money_info(state)
     return {"thread_id": thread_id, "status": status, "pending_review": pending[0] if pending else None,
             "state": state}
 

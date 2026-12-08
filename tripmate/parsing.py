@@ -17,9 +17,6 @@ MONTHS = {m: i for i, m in enumerate(
 MONTHS.update({k[:3]: v for k, v in list(MONTHS.items())})
 MONTHS["sept"] = 9
 
-TO_USD = {"USD": 1.0, "EUR": 1.08, "GBP": 1.27, "INR": 0.012, "JPY": 0.0067, "CAD": 0.73, "AUD": 0.66,
-          "CHF": 1.13, "SGD": 0.74, "AED": 0.27}
-
 INTERESTS = {
     "food": r"food|eat|cuisine|restaurant|street food|foodie",
     "museums": r"museum", "art": r"\bart\b|gallery|galleries",
