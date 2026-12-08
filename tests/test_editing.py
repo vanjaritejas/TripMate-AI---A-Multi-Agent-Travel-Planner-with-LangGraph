@@ -60,3 +60,13 @@ def test_merge_only_allowed_days():
     days, changed = editing.merge_days(DAYS, edited, allowed=[2, 3, 4])
     assert changed == [3] and days[2]["title"] == "Beach day" and days[2]["date"] == DAYS[2]["date"]
     assert days[0] == DAYS[0]
+
+
+def test_weather_labels_in_titles_stay_with_the_date():
+    days = [dict(d) for d in DAYS]
+    days[1]["title"] = "Hidden Gems & Indoor Museums (Light Drizzle)"
+    days[3]["title"] = "Ancient Rome (Colosseum & Forum)"
+    out, changed, _ = editing.apply_day_op(days, {"op": "swap", "a": 2, "b": 4})
+    assert out[3]["title"] == "Hidden Gems & Indoor Museums"  # label dropped: it described day 2's date
+    assert out[1]["title"] == "Ancient Rome (Colosseum & Forum)"  # ordinary brackets kept
+    assert out[2]["title"] == days[2]["title"]  # untouched day unchanged
