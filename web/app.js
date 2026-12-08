@@ -84,6 +84,27 @@ function renderAll(state) {
   renderBudget(s);
   renderItinerary(s);
   renderMap(s);
+  renderPacking(s);
+}
+
+function renderPacking(s) {
+  const p = s.packing, el = $("packingCard");
+  el.classList.toggle("hidden", !p);
+  if (!p) return;
+  const key = `tripmate-pack-${current.threadId}`;
+  let ticked;
+  try { ticked = new Set(JSON.parse(localStorage.getItem(key) || "[]")); } catch { ticked = new Set(); }
+  el.onchange = (e) => {
+    const box = e.target.closest("input[data-pack]");
+    if (!box) return;
+    box.checked ? ticked.add(box.dataset.pack) : ticked.delete(box.dataset.pack);
+    try { localStorage.setItem(key, JSON.stringify([...ticked])); } catch { /* storage full or blocked */ }
+  };
+  el.innerHTML = cardHead("🧳", "var(--c-hotel)", "Packing list") +
+    `<p class="small" style="margin:0 0 12px">${esc(p.basis)}</p><div class="pack-groups">` +
+    p.groups.map((g) => `<div class="pack-group"><h4>${esc(g.title)}</h4><ul>` +
+      g.items.map((x) => `<li><label><input type="checkbox" data-pack="${esc(x.item)}"${ticked.has(x.item) ? " checked" : ""} /> <span>${esc(x.item)}${x.why ? ` <span class="muted">· ${esc(x.why)}</span>` : ""}</span></label></li>`).join("") +
+      `</ul></div>`).join("") + `</div>`;
 }
 
 const photoCache = {};
