@@ -4,7 +4,41 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const rich = (s) => esc(s).replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>"); // **place names** from the planner
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? esc(u) : "#");
-const money = (n) => "$" + Math.round(Number(n) || 0).toLocaleString();
+// Prices are stored in USD; show them in the chosen currency (home by default) using the plan's exchange rates.
+const CUR_KEY = "tripmate-currency";
+function priceCurrency() {
+  const m = current.state.money;
+  if (!m || !m.rates) return { cur: "USD", rate: 1 };
+  let pick = null;
+  try { pick = localStorage.getItem(CUR_KEY); } catch { /* storage blocked */ }
+  const cur = pick && m.rates[pick] ? pick : m.home;
+  return { cur, rate: m.rates[cur] || 1 };
+}
+const money = (n) => {
+  const { cur, rate } = priceCurrency();
+  const v = Math.round((Number(n) || 0) * rate);
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(v); }
+  catch { return `${cur} ${v.toLocaleString()}`; }
+};
+const CUR_NAMES = { EUR: "euro", GBP: "pound", JPY: "yen", INR: "rupee", CHF: "franc", USD: "US dollar" };
+function moneyPanel(s) {
+  const m = s.money;
+  if (!m || !m.rates) return "";
+  const { cur } = priceCurrency();
+  const chips = Object.keys(m.rates).map((code) => {
+    const tag = code === m.home && code === m.local ? "home · local" : code === m.home ? "home" : code === m.local ? "local" : "";
+    return `<button type="button" class="chip chip-sm${code === cur ? " active" : ""}" data-cur="${esc(code)}">${esc(code)}${tag ? ` <span class="muted">${tag}</span>` : ""}</button>`;
+  }).join("");
+  const fmt = (code) => { const r = m.rates[code]; return r >= 100 ? Math.round(r).toLocaleString() : r.toFixed(r >= 10 ? 1 : 2); };
+  const local = m.local
+    ? `${esc(m.country)} uses the ${esc(CUR_NAMES[m.local] ? `${CUR_NAMES[m.local]} (${m.local})` : m.local)}` +
+      (m.local !== "USD" ? ` · 1 USD = ${fmt(m.local)} ${esc(m.local)}` : "") +
+      (m.home !== m.local && m.home !== "USD" ? ` · 1 ${esc(m.home)} = ${(m.rates[m.local] / m.rates[m.home]).toFixed(2)} ${esc(m.local)}` : "")
+    : (m.local_known ? `Live rates don't cover ${esc(m.country)}'s currency, so check it before you go` : "");
+  return `<div class="cur-row"><span class="small muted">Show prices in</span>${chips}</div>` +
+    (local ? `<p class="small cur-note">💱 ${local}.</p>` : "") +
+    `<div class="source">Converted from USD estimates · ${esc(m.source)}${m.date ? `, ${esc(m.date)}` : ""}</div>`;
+}
 const fmtDate = (iso, opts = { month: "short", day: "numeric" }) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString(undefined, opts) : "");
 
 const NODES = [
@@ -223,8 +257,12 @@ function renderBudget(s) {
      ${b.message && b.status !== "no_budget" ? `<p class="budget-msg ${esc(b.status)}">${esc(b.message)}</p>` : ""}
      ${b.suggestions.length ? `<ul class="suggest">${b.suggestions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
      ${(b.alternatives || []).length ? `<div class="alt-list">${optionButtons(b.alternatives)}</div>` : ""}
-     <div class="source">All amounts are USD estimates.</div>`;
+     ${moneyPanel(s) || `<div class="source">All amounts are USD estimates.</div>`}`;
   if ((b.alternatives || []).length) wireOptions(el, b.alternatives);
+  el.querySelectorAll("[data-cur]").forEach((btn) => btn.addEventListener("click", () => {
+    try { localStorage.setItem(CUR_KEY, btn.dataset.cur); } catch { /* storage blocked */ }
+    renderAll(current.state);
+  }));
 }
 
 function renderItinerary(s) {

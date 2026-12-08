@@ -455,7 +455,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .map-card { margin-top: 18px; }
 .map-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 12px; }
 .map-filters .chip { display: inline-flex; align-items: center; gap: 6px; }
-.map-filters .chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.map-filters .chip.active, .cur-row .chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .map-filters .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .map { height: 380px; border-radius: 12px; border: 1px solid var(--border); overflow: hidden; z-index: 0; background: var(--surface-2); }
 .map-error { padding: 16px; }
@@ -472,3 +472,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .packing label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 .packing input { margin-top: 3px; accent-color: var(--c-hotel); }
 .packing input:checked + span { text-decoration: line-through; opacity: 0.55; }
+
+/* Currency switch */
+.cur-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
+.cur-row .small { margin-right: 2px; }
+.cur-note { margin: 8px 0 0; }

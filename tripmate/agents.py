@@ -15,7 +15,8 @@ from . import budgeting, llm
 from .config import settings
 from .mapping import day_map
 from .tools.landmarks import landmark_points
-from .parsing import TO_USD, agents_for_feedback, budget_only_change, check_request, parse_request, split_places
+from .tools.fx import to_usd
+from .parsing import agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
 from .toolbox import call_tool
 from .tools.geo import STYLE_MULTIPLIER, cost_level, geocode
@@ -197,7 +198,7 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
 
     # 2b. Stop early when the budget can't cover even the cheapest version of the trip.
     if constraints.get("budget_total") and not revising:
-        rate = TO_USD.get(constraints["currency"], 1.0)
+        rate = to_usd(constraints["currency"])
         check = budgeting.precheck(constraints, dest, origin, constraints["budget_total"] * rate, rate)
         if check and llm.get_llm() is not None:
             ideas, used = _cheaper_destinations(constraints, dest, origin, constraints["budget_total"] * rate, rate)
@@ -363,7 +364,7 @@ def budget_node(state: TravelState) -> dict[str, Any]:
     result: dict[str, Any] = {"lines": lines, "total_usd": total, "per_person_usd": round(total / travelers),
                               "currency": c["currency"], "status": "no_budget", "suggestions": []}
     if c.get("budget_total"):
-        rate = TO_USD.get(c["currency"], 1.0)
+        rate = to_usd(c["currency"])
         limit = c["budget_total"] * rate
         result.update(budget_usd=round(limit), budget_original=c["budget_total"], difference_usd=round(limit - total))
         status, pct, message = budgeting.over_budget_tier(total, limit)
