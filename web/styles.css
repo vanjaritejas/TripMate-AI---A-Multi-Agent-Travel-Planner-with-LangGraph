@@ -477,3 +477,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .cur-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
 .cur-row .small { margin-right: 2px; }
 .cur-note { margin: 8px 0 0; }
+
+/* Day edits */
+.edit-note { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); font-size: 0.9rem; }
+.edit-note .muted { color: inherit; opacity: 0.75; }
+.day.edited { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent-soft) 45%, transparent); border-radius: 10px; }
