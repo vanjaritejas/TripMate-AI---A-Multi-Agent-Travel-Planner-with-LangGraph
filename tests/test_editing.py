@@ -70,3 +70,12 @@ def test_weather_labels_in_titles_stay_with_the_date():
     assert out[3]["title"] == "Hidden Gems & Indoor Museums"  # label dropped: it described day 2's date
     assert out[1]["title"] == "Ancient Rome (Colosseum & Forum)"  # ordinary brackets kept
     assert out[2]["title"] == days[2]["title"]  # untouched day unchanged
+
+
+def test_leading_weather_labels_are_dropped_too():
+    for title, clean in [("Light Drizzle Day – Indoor & Gardens", "Indoor & Gardens"),
+                         ("Rainy day: Museums", "Museums"), ("Hot – Beach & Gelato", "Beach & Gelato"),
+                         ("Cold Morning - Vatican", "Vatican"),
+                         ("Hot springs and Onsen", "Hot springs and Onsen"),  # no dash: not a label
+                         ("Snowdonia day trip", "Snowdonia day trip")]:
+        assert editing.WEATHER_LABEL.sub("", title).strip() == clean, title
