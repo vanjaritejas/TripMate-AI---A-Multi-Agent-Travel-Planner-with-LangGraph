@@ -16,6 +16,10 @@ TRIP_LEVEL = re.compile(r"\b(flights?|fly|airline|hotel|room|budget|cheap\w*|exp
                         r"travell?ers?|people|adults|kids|week|longer|shorter|extend|month|origin|destination)\b",
                         re.I)
 WET_WORDS = re.compile(r"[^.]*\brain\w*\b[^.]*\.?\s*", re.I)
+# A weather label in a title, e.g. "(Light Drizzle)", "[Rainy Day]", " – rainy day". It belongs to the date.
+WEATHER_LABEL = re.compile(r"\s*(?:[(\[][^)\]]*\b(?:rain\w*|drizzle|showers?|storm\w*|thunder\w*|snow\w*|sunny|sunshine|"
+                           r"wet|hot|heat\w*|cold|chilly|fog\w*|cloud\w*|overcast|weather|forecast)\b[^)\]]*[)\]]|"
+                           r"\s[-–—:]\s*(?:rainy|wet|sunny|hot|cold|snowy)(?:\s+day)?\s*$)", re.I)
 INDOOR = re.compile(r"museum|gallery|church|basilica|cathedral|palace|market|indoor|class|spa|aquarium|theat", re.I)
 
 
@@ -106,6 +110,7 @@ def apply_day_op(days: list[dict[str, Any]], op: dict[str, Any],
     for i, d in enumerate(days):
         new = {"day": d["day"], "date": d["date"], **content[i]}
         if i + 1 in changed:  # weather notes belong to the date, not the activities
+            new["title"] = WEATHER_LABEL.sub("", new.get("title") or "").strip() or new.get("title")
             tip = WET_WORDS.sub("", new.get("tip") or "").strip()
             text = " ".join(str(new.get(k, "")) for k in ("title", "morning", "afternoon", "evening"))
             if _wet(by_date.get(d["date"])) and not INDOOR.search(text):
