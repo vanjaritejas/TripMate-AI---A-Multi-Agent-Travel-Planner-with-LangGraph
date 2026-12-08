@@ -77,3 +77,12 @@ def test_summary_after_bold_label():
           "Enjoy a short, indulgent escape to Lisbon with markets, tasca lunches and world-class museums.\n\n---\n\n"
           "## Stay  \nBoth hotels are centrally located, offering easy access to the sights on your itinerary.")
     assert _summary_and_tips(md)[0].startswith("Enjoy a short, indulgent escape")
+
+
+def test_pdf_builds_with_packing_list():
+    from tripmate.pdf import build_trip_pdf
+    state = {"destination_place": {"name": "Rome", "country": "Italy"},
+             "constraints": {"start_date": "2027-03-10", "end_date": "2027-03-13", "nights": 3, "travelers": 2},
+             "packing": {"basis": "Based on <the> weather & plans.",
+                         "groups": [{"title": "Weather", "items": [{"item": "Umbrella", "why": "rain on 3 of 4 days"}]}]}}
+    assert build_trip_pdf(state).startswith(b"%PDF")

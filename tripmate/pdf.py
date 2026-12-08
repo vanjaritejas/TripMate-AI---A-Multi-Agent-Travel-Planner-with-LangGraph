@@ -224,6 +224,15 @@ def build_trip_pdf(state: dict[str, Any]) -> bytes:
         for s in b.get("suggestions") or []:
             story.append(P(f"•  {s}", "small"))
 
+    pack = state.get("packing") or {}
+    if pack.get("groups"):
+        block = [P("Packing list", "h2"), P(pack.get("basis", ""), "small"), Spacer(1, 4)]
+        for g in pack["groups"]:
+            block.append(P(g["title"], "head"))
+            block += [P(f"•  {x['item']}" + (f"  ({x['why']})" if x.get("why") else ""), "cell") for x in g["items"]]
+            block.append(Spacer(1, 4))
+        story.append(KeepTogether(block))
+
     if tips:
         story.append(P("Before you go", "h2"))
         for t in tips:
