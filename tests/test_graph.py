@@ -173,3 +173,55 @@ def test_budget_only_revision_reruns_only_budget():
     assert ran == ["review", "supervisor", "budget"]
     b = graph.get_state(cfg).values["budget"]
     assert b["budget_usd"] == 800 and b["status"] == "far_over" and b["alternatives"]
+
+
+def test_day_swap_edits_only_the_plan(monkeypatch):
+    monkeypatch.setattr(agents, "landmark_points", lambda days, d: [])
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "5 days in Lisbon from Boston in March for 2 people, $3000", "revision_count": 0}, cfg)
+    before = graph.get_state(cfg).values
+    events = run(graph, Command(resume={"action": "revise", "feedback": "swap day 2 and 3"}), cfg)
+    ran = [k for e in events for k in e if k != "__interrupt__"]
+    assert ran == ["review", "supervisor", "edit"]
+    after = graph.get_state(cfg).values
+    old, new = before["itinerary"]["days"], after["itinerary"]["days"]
+    assert (new[1]["title"], new[2]["title"]) == (old[2]["title"], old[1]["title"])
+    assert [d["date"] for d in new] == [d["date"] for d in old] and new[0] == old[0]
+    assert after["itinerary"]["last_edit"]["days"] == [2, 3]
+    assert after["budget"] == before["budget"] and after["constraints"] == before["constraints"]
+
+
+def test_day_edit_uses_model_for_one_day_only(monkeypatch):
+    monkeypatch.setattr(agents, "landmark_points", lambda days, d: [])
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "5 days in Lisbon from Boston in March for 2 people, $3000", "revision_count": 0}, cfg)
+    old = graph.get_state(cfg).values["itinerary"]["days"]
+    seen = {}
+
+    def fake_structured(schema, system, user):
+        seen["schema"] = schema.__name__
+        d = old[2]
+        return agents.DayEdits(days=[agents.DayPlan(day=3, date=d["date"], title="Beach day", morning="**Cascais**",
+                                                    afternoon="Swim", evening="Seafood", tip="")],
+                               summary="Day 3 is now a beach day.")
+    monkeypatch.setattr(agents.llm, "get_llm", lambda: object())
+    monkeypatch.setattr(agents.llm, "structured", fake_structured)
+    events = run(graph, Command(resume={"action": "revise", "feedback": "make day 3 a beach day"}), cfg)
+    assert [k for e in events for k in e if k != "__interrupt__"] == ["review", "supervisor", "edit"]
+    new = graph.get_state(cfg).values["itinerary"]
+    assert seen["schema"] == "DayEdits" and new["days"][2]["title"] == "Beach day"
+    assert [d for i, d in enumerate(new["days"]) if i != 2] == [d for i, d in enumerate(old) if i != 2]
+    assert new["last_edit"] == {"summary": "Day 3 is now a beach day.", "days": [3], "request": "make day 3 a beach day"}
+
+
+def test_day_edit_without_model_replans_itinerary(monkeypatch):
+    monkeypatch.setattr(agents, "landmark_points", lambda days, d: [])
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "5 days in Lisbon from Boston in March for 2 people, $3000", "revision_count": 0}, cfg)
+    events = run(graph, Command(resume={"action": "revise", "feedback": "add a beach day"}), cfg)
+    assert [k for e in events for k in e if k != "__interrupt__"] == ["review", "supervisor", "edit"]
+    s = graph.get_state(cfg).values
+    assert len(s["itinerary"]["days"]) == 5 and s["destination_place"]["name"] == "Lisbon"

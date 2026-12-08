@@ -15,6 +15,7 @@ from . import budgeting, llm
 from .config import settings
 from .mapping import day_map
 from .tools.landmarks import landmark_points
+from . import editing
 from .tools.fx import to_usd
 from .parsing import agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
@@ -122,6 +123,14 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
     # 1. Extract constraints (LLM if available, rules otherwise; rules also fill LLM gaps).
     source_text = latest if revising else state["user_query"]
     rules = parse_request(source_text, today)
+
+    # 1a. A change to some days only ("swap day 2 and 3", "add a beach day"): edit those days, skip research.
+    days = (state.get("itinerary") or {}).get("days") or []
+    trip_fields = ("origin", "start_date", "end_date", "nights", "travelers", "hotel_style", "budget_total",
+                   "preferred_hotel")
+    if revising and days and editing.is_day_edit(latest, len(days)) and not any(rules.get(k) for k in trip_fields):
+        return {"selected_agents": ["edit"],
+                "trace": _trace("supervisor", "Day-level change: editing only the affected days. Selected: edit.", t0)}
     extracted: Optional[TripConstraints] = None
     # Revisions are read by the rules (fast); the itinerary agent still sees the full feedback text.
     if llm.get_llm() is not None and not revising:
@@ -519,6 +528,61 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
     itinerary["map"] = day_map(itinerary, d)
     return {"itinerary": itinerary, "llm_calls": calls,
             "trace": _trace("itinerary", f"{len(itinerary['days'])}-day plan ready.", t0, tool=itinerary["source"])}
+
+
+class DayEdits(BaseModel):
+    days: list[DayPlan] = Field(description="Only the days you changed, with their original day numbers and dates")
+    summary: str = Field(description="One short sentence saying what changed, e.g. 'Day 3 is now a beach day.'")
+
+
+def edit_node(state: TravelState) -> dict[str, Any]:
+    """Apply a day-level change and keep every other day exactly as it was."""
+    t0 = time.time()
+    request = (state.get("feedback") or [""])[-1]
+    it = dict(state.get("itinerary") or {})
+    days, d = it.get("days") or [], state["destination_place"]
+    n = len(days)
+    weather_days = (state.get("weather") or {}).get("days") or []
+    calls, tool = 0, "rules"
+    op = editing.parse_day_op(request, n)
+    if op:
+        new_days, changed, summary = editing.apply_day_op(days, op, weather_days)
+    else:
+        refs = editing.day_refs(request, n)
+        allowed = refs or list(range(2, n)) or list(range(1, n + 1))
+        result = None
+        if llm.get_llm() is not None:
+            result = llm.structured(
+                DayEdits,
+                "You edit one part of an existing travel itinerary. Change ONLY what the traveller asks for and "
+                "return only the days you changed (usually one; at most two unless they name more days). Keep each "
+                "day's number and date. Day 1 is arrival and the last day is departure, so keep them light. Name "
+                "specific real places and write each place name in **bold**. Keep the same style as the other days.",
+                json.dumps({
+                    "request": request,
+                    "destination": f"{d['name']}, {d.get('country', '')}",
+                    "days_you_may_change": allowed,
+                    "weather_by_day": [f"{w['date']}: {w['condition']}, {w['precip_mm']:.0f}mm" for w in weather_days
+                                       if w.get("temp_max_c") is not None],
+                    "itinerary": [{k: x.get(k) for k in ("day", "date", "title", "morning", "afternoon", "evening",
+                                                          "tip")} for x in days],
+                }, default=str),
+            )
+            calls = 1
+        if not result or not result.days:  # no model, or it failed: re-plan the itinerary as before
+            out = itinerary_node(state)
+            out["trace"] = [{**t, "agent": "edit"} for t in out["trace"]]
+            return {**out, "llm_calls": calls + out.get("llm_calls", 0)}
+        new_days, changed = editing.merge_days(days, [x.model_dump() for x in result.days], allowed)
+        summary = result.summary.strip() if changed else "I couldn't apply that change to the allowed days."
+        tool = "LLM day editor"
+    it.update(days=new_days, last_edit={"summary": summary, "days": changed, "request": request})
+    if changed:
+        it["landmarks"] = landmark_points(new_days, d)
+        it["map"] = day_map(it, d)
+    return {"itinerary": it, "llm_calls": calls,
+            "trace": _trace("edit", f"{summary} (changed day{'s' if len(changed) != 1 else ''}: "
+                                    f"{', '.join(map(str, changed)) or 'none'})", t0, tool=tool)}
 
 
 # ----------------------------------------------------------------- human review

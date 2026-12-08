@@ -270,8 +270,9 @@ function renderItinerary(s) {
   if (!it || !it.days) { el.innerHTML = cardHead("🗺️", "var(--c-itin)", "Day by day") + skeleton() + skeleton(); return; }
   el.innerHTML = cardHead("🗺️", "var(--c-itin)", "Day by day", `<span class="tag">${it.days.length} days</span>`) +
     `<p class="overview">${esc(it.overview)}</p>
+     ${it.last_edit ? `<p class="edit-note" role="status">✏️ ${esc(it.last_edit.summary)}${(it.last_edit.days || []).length ? ` <span class="muted">Other days are unchanged.</span>` : ""}</p>` : ""}
      <div class="days">${it.days.map((d) => `
-       <div class="day">
+       <div class="day${(it.last_edit?.days || []).includes(d.day) ? " edited" : ""}">
          <div class="day-num"><b>${d.day}</b><span>${esc(fmtDate(d.date, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
          <div class="day-body">
            <h4>${rich(d.title)}</h4>
@@ -419,13 +420,15 @@ function applyStatus(snap) {
 
 // ------------------------------------------------------------------ streaming
 function onNode(evt) {
-  const { node, data, trace } = evt;
+  const { data, trace } = evt;
+  const node = evt.node === "edit" ? "itinerary" : evt.node; // a day edit updates the itinerary step
   addLog(trace);
   Object.assign(current.state, data);
   const blocked = data.guardrail && data.guardrail.allowed === false;
   setNode(node, blocked ? "blocked" : "done");
   if (blocked) { $("pipelineStatus").textContent = data.guardrail.category === "budget_too_low" ? "Budget too low — see options" : data.guardrail.category === "missing_info" ? "Needs more info" : "Stopped"; return; }
-  const sel = current.state.selected_agents || [];
+  const picked = current.state.selected_agents || [];
+  const sel = picked.includes("edit") ? ["itinerary"] : picked;
   if (node === "guardrail") setNode("supervisor", "running");
   if (node === "supervisor") {
     NODES.forEach(([k]) => { if (["flight", "hotel", "weather", "budget", "itinerary"].includes(k)) setNode(k, sel.includes(k) ? null : "skipped"); });
@@ -542,7 +545,7 @@ async function openTrip(id) {
     $("pipeline").classList.remove("hidden");
     $("final").classList.add("hidden");
     addLog(snap.state.trace);
-    const done = new Set((snap.state.trace || []).map((t) => t.agent));
+    const done = new Set((snap.state.trace || []).map((t) => (t.agent === "edit" ? "itinerary" : t.agent)));
     NODES.forEach(([k]) => setNode(k, done.has(k) ? "done" : null));
     $("pipelineStatus").textContent = { completed: "Plan approved ✓", awaiting_review: "Waiting for your review", blocked: "Stopped", needs_info: "Needs more info — edit your request above", running: "Interrupted — start again", error: "Failed" }[snap.status] || "";
     current.mine = snap.mine !== false;
