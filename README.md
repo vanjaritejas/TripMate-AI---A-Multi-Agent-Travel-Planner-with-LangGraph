@@ -12,7 +12,8 @@ _Hosted on Render's free plan: the first visit after a quiet period can take up 
 - Web app (FastAPI + a plain HTML/JS front end) with live agent progress
 - Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
 - Revisions re-run only the agents your feedback affects
-- Every trip is checkpointed (PostgreSQL or SQLite) and can be reopened later
+- Every trip is checkpointed (PostgreSQL or SQLite), private to the browser that made it, and shareable as a view-only link
+- Approved plans come with a day-by-day map with landmark pins, a weather-based packing list, prices in your home or local currency (live ECB rates), a PDF and a calendar (`.ics`) export
 - Weather and flight tools can be served through local MCP servers
 - Works with no API keys at all (demo mode), and uses real LLM and search APIs when keys are set
 
@@ -118,8 +119,10 @@ The public API has a simple per-IP limit (30 planning runs per hour) to protect 
 | --- | --- | --- |
 | `POST` | `/api/trips` `{query}` | Start a trip; streams NDJSON events (`start`, `node`, `done`, `error`) |
 | `POST` | `/api/trips/{id}/review` `{action: approve\|revise, feedback}` | Resume from review; streams events |
-| `GET` | `/api/trips` | Saved trips |
+| `GET` | `/api/trips` | This browser's saved trips (`X-TripMate-Owner` header) |
 | `GET` | `/api/trips/{id}` | Current state and pending review |
+| `GET` | `/api/trips/{id}/pdf` | Plan as a PDF |
+| `GET` | `/api/trips/{id}/ics` | Plan as a calendar file |
 | `DELETE` | `/api/trips/{id}` | Delete a trip and its checkpoints |
 | `GET` | `/api/health` | Active LLM, tools, MCP and database |
 
@@ -134,11 +137,15 @@ tripmate/
   llm.py           Groq / Claude access with graceful fallback
   toolbox.py       Direct or MCP tool calls
   persistence.py   Checkpointer + trips table (Postgres or SQLite)
-  tools/           geo, weather, flights, hotels, search
+  mapping.py       Day-by-day map pins
+  packing.py       Rule-based packing list
+  ics.py           Calendar export
+  pdf.py           Trip PDF
+  tools/           geo, weather, flights, hotels, search, photos, landmarks, fx
   mcp_servers/     weather_server.py, flights_server.py (FastMCP)
 server/app.py      FastAPI app and streaming API
 web/               index.html, styles.css, app.js
-tests/             parser, guardrail and workflow tests
+tests/             97 offline tests, run by GitHub Actions on every pull request
 ```
 
 ## Limitations and next steps
@@ -146,7 +153,7 @@ tests/             parser, guardrail and workflow tests
 - Flight and hotel prices are estimates. Live fares need a pricing API such as Duffel or Amadeus.
 - Booking is not implemented. The planned next phase is Duffel test-mode booking behind the existing approval gate, with re-pricing before checkout and booking attempts recorded before provider calls.
 - Ground transport between cities is not covered yet.
-- Budget conversion uses fixed exchange rates.
+- Exchange rates cover about 30 currencies; others stay in USD.
 
 ## License
 
