@@ -63,8 +63,11 @@ def geocode(name: str) -> Optional[Place]:
         return None
     # Prefer a result whose country matches a ", Country" hint, else the most populous.
     hint = name.split(",")[1].strip().lower() if "," in name else ""
-    pick = next((r for r in results if hint and hint in (r.get("country", "") + r.get("country_code", "")).lower()), None)
-    pick = pick or max(results, key=lambda r: r.get("population") or 0)
+    query = name.split(",")[0].strip().lower()
+    # Results whose own name matches come first ("Venice" also matches Dayton, Ohio, by an alternate name).
+    named = [r for r in results if (r.get("name") or "").lower() == query] or results
+    pick = next((r for r in named if hint and hint in (r.get("country", "") + r.get("country_code", "")).lower()), None)
+    pick = pick or max(named, key=lambda r: r.get("population") or 0)
     return Place(
         name=pick.get("name", name),
         country=pick.get("country", ""),
@@ -72,6 +75,7 @@ def geocode(name: str) -> Optional[Place]:
         longitude=pick["longitude"],
         timezone=pick.get("timezone", ""),
         iata=CITY_IATA.get(pick.get("name", name).lower()) or CITY_IATA.get(name.lower().split(",")[0].strip(), ""),
+        feature=pick.get("feature_code") or "",
     ) if pick else None
 
 

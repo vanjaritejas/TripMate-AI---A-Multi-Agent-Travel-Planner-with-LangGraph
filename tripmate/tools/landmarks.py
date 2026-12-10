@@ -87,22 +87,29 @@ def _lookup(titles: tuple[str, ...]) -> Optional[dict[str, Any]]:
                           "inprop": "url", "colimit": "max", "redirects": 1, "format": "json"})
 
 
-def landmark_points(days: list[dict[str, Any]], destination: dict[str, Any]) -> list[dict[str, Any]]:
-    """Map points for the bold places in the plan: {name, lat, lon, url, description, day}."""
+def landmark_points(days: list[dict[str, Any]], destination: dict[str, Any],
+                    stops: tuple = ()) -> list[dict[str, Any]]:
+    """Map points for the bold places in the plan: {name, lat, lon, url, description, day}.
+    stops: ((city, lat, lon), ...) for multi-city trips; each place is looked up near its day's city."""
     if destination.get("latitude") is None:
         return []
     names = named_places(days)
     if not names:
         return []
     city = destination.get("name", "")
-    titles = list(dict.fromkeys(t for n, _ in names for t in variants(n, city)))
+    centres = {s[0]: (s[1], s[2]) for s in stops}
+    day_city = {d.get("day"): d.get("city") for d in days if d.get("city") in centres}
+
+    def near(day):  # (city name, centre) for a day
+        c = day_city.get(day)
+        return (c, centres[c]) if c else (city, (destination["latitude"], destination["longitude"]))
+    titles = list(dict.fromkeys(t for n, day in names for t in variants(n, near(day)[0])))
     batches = [tuple(titles[i:i + BATCH]) for i in range(0, len(titles), BATCH)]
     with ThreadPoolExecutor(max_workers=len(batches)) as pool:  # at most 2 requests, at the same time
         found = resolve(list(pool.map(_lookup, batches)))
-    center = (destination["latitude"], destination["longitude"])
     points, used = [], set()
     for name, day in names:
-        page = pick(name, city, center, found)
+        page = pick(name, *near(day), found)
         if page and page["title"] not in used:
             used.add(page["title"])
             points.append({"name": name, "title": page["title"], "lat": page["lat"], "lon": page["lon"],

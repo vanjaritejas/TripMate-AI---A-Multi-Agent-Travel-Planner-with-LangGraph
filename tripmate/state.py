@@ -20,6 +20,7 @@ class Place(BaseModel):
     longitude: float
     timezone: str = ""
     iata: str = ""
+    feature: str = ""  # geocoder feature code: PPL* = city/town, ADM*/PCL*/ISL = region, country, island
 
 
 class TripConstraints(BaseModel):
@@ -52,6 +53,8 @@ class GuardrailResult(BaseModel):
 class TravelState(TypedDict, total=False):
     user_query: str
     preferences: dict[str, Any]  # learned from this browser's approved trips (optional)
+    stops: list[dict[str, Any]]  # multi-city trips: each city with its nights and dates ([] for one city)
+    transfers: list[dict[str, Any]]  # travel between consecutive stops
     messages: Annotated[list[AnyMessage], add_messages]
     guardrail: dict[str, Any]
     constraints: dict[str, Any]

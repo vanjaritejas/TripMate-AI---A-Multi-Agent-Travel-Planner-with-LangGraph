@@ -155,7 +155,9 @@ async function loadDestPhoto(d, key) {
 
 function renderHero(s) {
   const c = s.constraints || {}, d = s.destination_place;
+  const stops = s.stops || [];
   const facts = [
+    stops.length ? stops.map((x) => `${x.name} ${x.nights}n`).join(" → ") : null,
     `${fmtDate(c.start_date)} – ${fmtDate(c.end_date, { month: "short", day: "numeric", year: "numeric" })}`,
     `${c.nights} night${c.nights === 1 ? "" : "s"}`,
     `${c.travelers} traveller${c.travelers === 1 ? "" : "s"}`,
@@ -175,7 +177,7 @@ function renderHero(s) {
   $("tripHero").innerHTML = `
     <div>
       <div class="hero-name"><div class="small muted">${esc(d.country)}</div>
-      <h2>${esc(d.name)}</h2></div>
+      <h2>${esc(stops.length ? stops.map((x) => x.name).join(" · ") : d.name)}</h2></div>
       <div class="facts">${facts.map((f) => `<span class="fact">${esc(f)}</span>`).join("")}</div>
     </div>
     ${s.revision_count ? `<span class="tag accent">Revision ${s.revision_count}</span>` : ""}
@@ -209,9 +211,34 @@ function renderFlights(s) {
      <div class="source">${esc(f.source)}. ${esc(f.note)}</div>`;
 }
 
+function hotelOption(o, best) {
+  return `
+      <div class="option ${best ? "best" : ""}">
+        <div class="o-main">
+          <div class="o-title"><a href="${safeUrl(o.url)}" target="_blank" rel="noopener" style="color:inherit">${esc(o.name)}</a></div>
+          <div class="o-sub">${esc([o.area, o.why].filter(Boolean).join(" · "))}</div>
+        </div>
+        <div class="o-price">${money(o.price_per_night)}<small>/night · ${money(o.total)} total</small></div>
+      </div>`;
+}
+
 function renderHotels(s) {
   const h = s.hotel_results, el = $("hotelsCard");
   if (!h || !h.options) { el.innerHTML = cardHead("🏨", "var(--c-hotel)", "Stay") + skeleton(); return; }
+  if ((h.by_stop || []).length) {
+    const legs = s.transfers || [];
+    el.innerHTML = cardHead("🏨", "var(--c-hotel)", "Stay", `<span class="tag">${h.by_stop.length} cities · ${h.rooms} room${h.rooms > 1 ? "s" : ""}</span>`) +
+      h.by_stop.map((c) => `
+        <div class="city-stay">
+          <div class="city-head"><b>${esc(c.city)}</b><span class="muted small">${c.nights} night${c.nights === 1 ? "" : "s"} · ${esc(fmtDate(c.check_in))} – ${esc(fmtDate(c.check_out))}</span>
+            <a class="small" href="${safeUrl(c.search_link)}" target="_blank" rel="noopener">Search ↗</a></div>
+          ${c.options.slice(0, 2).map((o, i) => hotelOption(o, i === (c.recommended_index || 0))).join("")}
+        </div>`).join("") +
+      (legs.length ? `<ul class="legs">${legs.map((t) => `<li>${t.mode === "Flight" ? "✈️" : "🚆"} <b>${esc(t.from)} → ${esc(t.to)}</b>
+        <span class="muted">${esc(fmtDate(t.date))} · ${esc(t.mode)} · ~${Math.round(t.hours * 10) / 10} h · ${money(t.cost_total)}</span></li>`).join("")}</ul>` : "") +
+      `<div class="source">${esc(h.source)}. ${esc(h.note)} Travel between cities is a distance-based estimate.</div>`;
+    return;
+  }
   el.innerHTML = cardHead("🏨", "var(--c-hotel)", "Stay", `<span class="tag">${h.nights} nights · ${h.rooms} room${h.rooms > 1 ? "s" : ""}</span>`) +
     h.options.slice(0, 4).map((o, i) => `
       <div class="option ${i === (h.recommended_index || 0) ? "best" : ""}">
@@ -231,7 +258,7 @@ function renderWeather(s) {
   const tag = w.kind === "forecast" ? '<span class="tag ok">Live forecast</span>' : '<span class="tag">Seasonal guide</span>';
   el.innerHTML = cardHead("⛅", "var(--c-weather)", "Weather", tag) +
     (w.days.length ? `<div class="wx">${w.days.map((d) => `
-      <div class="wx-day" title="${esc(d.condition)}">
+      <div class="wx-day" title="${esc([d.city, d.condition].filter(Boolean).join(" · "))}">
         <div class="muted">${esc(fmtDate(d.date, { weekday: "short", day: "numeric" }))}</div>
         <span class="wx-i" aria-hidden="true">${weatherIcon(d.code)}</span>
         <b>${Math.round(d.temp_max_c)}°</b> <span class="muted">${Math.round(d.temp_min_c)}°</span>
@@ -273,7 +300,7 @@ function renderItinerary(s) {
      ${it.last_edit ? `<p class="edit-note" role="status">✏️ ${esc(it.last_edit.summary)}${(it.last_edit.days || []).length ? ` <span class="muted">Other days are unchanged.</span>` : ""}</p>` : ""}
      <div class="days">${it.days.map((d) => `
        <div class="day${(it.last_edit?.days || []).includes(d.day) ? " edited" : ""}">
-         <div class="day-num"><b>${d.day}</b><span>${esc(fmtDate(d.date, { weekday: "short", month: "short", day: "numeric" }))}</span></div>
+         <div class="day-num"><b>${d.day}</b><span>${esc(fmtDate(d.date, { weekday: "short", month: "short", day: "numeric" }))}</span>${d.city ? `<span class="day-city">${esc(d.city)}</span>` : ""}</div>
          <div class="day-body">
            <h4>${rich(d.title)}</h4>
            <div class="slots">
@@ -346,13 +373,19 @@ function drawMap(m) {
     mk.day = p.day;
     return mk;
   });
-  const layer = L.layerGroup(markers).addTo(mapView);
+  if ((m.route || []).length > 1) {
+    const line = m.route.map((c) => [c.lat, c.lon]);
+    L.polyline(line, { color: "#2563eb", weight: 3, opacity: 0.6, dashArray: "6 8" }).addTo(mapView);
+    m.route.forEach((c, i) => L.marker([c.lat, c.lon], { icon: L.divIcon({ className: "city-pin", html: `<span>${i + 1}. ${esc(c.name)}</span>`, iconSize: null }), title: c.name, keyboard: false, interactive: false }).addTo(mapView));
+    markers.push(...m.route.map((c) => ({ getLatLng: () => L.latLng(c.lat, c.lon), day: -1 })));
+  }
+  const layer = L.layerGroup(markers.filter((mk) => mk.day !== -1)).addTo(mapView);
   const fit = (list) => { if (list.length) mapView.fitBounds(L.latLngBounds(list.map((x) => x.getLatLng())).pad(0.15), { maxZoom: 15 }); };
   fit(markers);
   $("mapCard").querySelectorAll("[data-mapday]").forEach((btn) => btn.addEventListener("click", () => {
     const d = btn.dataset.mapday;
     $("mapCard").querySelectorAll("[data-mapday]").forEach((b) => b.classList.toggle("active", b === btn));
-    const shown = markers.filter((mk) => d === "all" || (d === "nearby" ? !mk.day : String(mk.day) === d));
+    const shown = markers.filter((mk) => mk.day !== -1 && (d === "all" || (d === "nearby" ? !mk.day : String(mk.day) === d)));
     layer.clearLayers();
     shown.forEach((mk) => layer.addLayer(mk));
     fit(shown);

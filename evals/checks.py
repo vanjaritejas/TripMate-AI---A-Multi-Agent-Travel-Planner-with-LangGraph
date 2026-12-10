@@ -62,6 +62,15 @@ def expectation_checks(obs: dict[str, Any], expect: dict[str, Any]) -> list[Chec
             eq(key, (s.get("money") or {}).get("home"), want)
         elif key == "money_local":
             eq(key, (s.get("money") or {}).get("local"), want)
+        elif key == "stops":
+            eq(key, [x["name"] for x in s.get("stops") or []], want)
+        elif key == "stop_nights":
+            eq(key, [x["nights"] for x in s.get("stops") or []], want)
+        elif key == "transfers":
+            eq(key, len(s.get("transfers") or []), want)
+        elif key == "budget_line":
+            cats = [x["category"] for x in (s.get("budget") or {}).get("lines") or []]
+            out.append((key, want in cats, f"lines {cats}"))
         elif key == "route":
             eq(key, obs.get("nodes"), want)
         elif key == "route_includes":
@@ -117,6 +126,16 @@ def quality_checks(obs: dict[str, Any], live: bool) -> list[Check]:
     out.append(("q_flights_only_with_origin", has_flights == bool(s.get("origin_place")),
                 f"flights={has_flights}, origin={bool(s.get('origin_place'))}"))
     out.append(("q_packing_list", bool((s.get("packing") or {}).get("groups")), "no packing list"))
+    stops = s.get("stops") or []
+    if stops:  # multi-city: every day, hotel list and weather day belongs to one of the cities
+        names = {x["name"] for x in stops}
+        out.append(("q_day_cities", all(d.get("city") in names for d in days),
+                    f"{[d.get('city') for d in days]}"))
+        by_stop = (s.get("hotel_results") or {}).get("by_stop") or []
+        out.append(("q_hotels_per_city", [h["city"] for h in by_stop] == [x["name"] for x in stops],
+                    f"hotels for {[h['city'] for h in by_stop]}"))
+        out.append(("q_nights_add_up", sum(x["nights"] for x in stops) == c.get("nights"),
+                    f"{[x['nights'] for x in stops]} vs {c.get('nights')}"))
     out.append(("q_money_info", bool((s.get("money") or {}).get("rates")), "no currency info"))
     if live:
         middle = days[1:-1] or days

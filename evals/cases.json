@@ -415,6 +415,87 @@
      }
     }
    ]
+  },
+  {
+   "id": "italy-three-cities",
+   "group": "multi-city",
+   "query": "8 days in Rome, Florence and Venice from Boston, 2 people",
+   "expect": {
+    "status": "awaiting_review",
+    "stops": [
+     "Rome",
+     "Florence",
+     "Venice"
+    ],
+    "stop_nights": [
+     3,
+     2,
+     2
+    ],
+    "nights": 7,
+    "transfers": 2,
+    "budget_line": "Travel between cities",
+    "flights": true
+   },
+   "revisions": [
+    {
+     "feedback": "swap day 2 and 5",
+     "expect": {
+      "route": [
+       "review",
+       "supervisor",
+       "edit"
+      ],
+      "changed_days": [],
+      "budget_unchanged": true
+     }
+    },
+    {
+     "feedback": "swap day 2 and 3",
+     "expect": {
+      "route": [
+       "review",
+       "supervisor",
+       "edit"
+      ],
+      "changed_days": [
+       2,
+       3
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "japan-night-split",
+   "group": "multi-city",
+   "query": "3 nights in Tokyo and 2 in Kyoto from Seattle",
+   "expect": {
+    "status": "awaiting_review",
+    "stops": [
+     "Tokyo",
+     "Kyoto"
+    ],
+    "stop_nights": [
+     3,
+     2
+    ],
+    "nights": 5,
+    "transfers": 1
+   }
+  },
+  {
+   "id": "rome-tivoli-day-trip",
+   "group": "multi-city",
+   "query": "5 days in Rome with a day trip to Tivoli",
+   "expect": {
+    "status": "awaiting_review",
+    "destination": "Rome",
+    "stops": [],
+    "extra_include": [
+     "Tivoli"
+    ]
+   }
   }
  ]
 }

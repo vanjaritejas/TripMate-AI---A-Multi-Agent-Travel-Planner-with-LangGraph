@@ -18,7 +18,7 @@ MONTHS.update({k[:3]: v for k, v in list(MONTHS.items())})
 MONTHS["sept"] = 9
 
 INTERESTS = {
-    "food": r"food|eat|cuisine|restaurant|street food|foodie",
+    "food": r"food|\beat(?:s|ing)?\b|cuisine|restaurant|street food|foodie",
     "museums": r"museum", "art": r"\bart\b|gallery|galleries",
     "history": r"histor|heritage|ancient|ruins", "architecture": r"architect",
     "nature": r"nature|national park|scenic|outdoors", "hiking": r"hik|trek",
@@ -79,7 +79,7 @@ def _clean_place(s: str) -> Optional[str]:
 
 def extract_destination(q: str) -> Optional[str]:
     patterns = [
-        (r"\b(?:trip|travel|vacation|holiday|getaway|honeymoon|flights?|fly|going|go|head(?:ing)?)\s+to\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
+        (r"\b(?:(?<!day )(?<!day-)trip|travel|vacation|holiday|getaway|honeymoon|flights?|fly|going|go|head(?:ing)?)\s+to\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
         (r"\bvisit(?:ing)?\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
         (r"\b\d+\s*(?:days?|nights?|weeks?)\s+in\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
         (r"\b(?:weekend|week|stay)\s+in\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
@@ -276,16 +276,28 @@ def split_places(text: str) -> list[str]:
 
 def parse_request(q: str, today: date) -> dict[str, Any]:
     """Extract constraint fields that are explicitly present in the text (others are None)."""
+    from .multicity import parse_stop_nights
     start, end = extract_dates(q, today)
     budget, currency = extract_budget(q)
     destination = extract_destination(q)
+    extras = extract_extra_destinations(q, destination)
+    for m in re.finditer(r"\bday[- ]trips?\s+to\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, q, re.I):  # "with a day trip to Tivoli"
+        place = _clean_place(m.group(1))
+        if place and destination and place.lower() != destination.lower():
+            extras.append(place)
+    stop_nights = parse_stop_nights(q)  # "3 nights in Tokyo and 2 in Kyoto"
+    if stop_nights:
+        cities = list(stop_nights)
+        destination = destination if destination in cities else cities[0]
+        extras = list(dict.fromkeys(extras + [c for c in cities if c.lower() != destination.lower()]))
     return {
         "origin": extract_origin(q),
         "destination": destination,
-        "extra_destinations": extract_extra_destinations(q, destination),
+        "extra_destinations": extras,
+        "stop_nights": stop_nights or None,
         "start_date": start.isoformat() if start else None,
         "end_date": end.isoformat() if end else None,
-        "nights": extract_nights(q),
+        "nights": sum(stop_nights.values()) if stop_nights else extract_nights(q),
         "travelers": extract_travelers(q),
         "budget_total": budget,
         "currency": currency,
