@@ -124,3 +124,10 @@ def test_rule_gaps_found_by_evals():
     assert extract_style("budget $900 for 10 days") is None
     q = "Prague for 4 nights from Berlin, 1200 EUR total, beer and architecture"
     assert check_request(q).allowed and parse_request(q, _date.today())["destination"] == "Prague"
+
+
+def test_single_traveller_phrasings():
+    from tripmate.parsing import extract_travelers
+    for q in ["for 1 person", "1 adult", "one person", "a single traveler", "1 traveller"]:
+        assert extract_travelers(q) == 1, q
+    assert extract_travelers("1 adult and 2 kids") == 3

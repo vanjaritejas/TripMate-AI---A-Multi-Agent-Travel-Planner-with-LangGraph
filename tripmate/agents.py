@@ -15,7 +15,7 @@ from . import budgeting, llm
 from .config import settings
 from .mapping import day_map
 from .tools.landmarks import landmark_points
-from . import editing
+from . import editing, preferences
 from .tools.fx import to_usd
 from .parsing import agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
@@ -153,6 +153,13 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
         constraints = _merge(_merge(previous, rules), llm_fields)
     else:
         constraints = _merge(previous, rules)
+
+    # 1b. Fill what a new request leaves out from this browser's usual preferences (if any).
+    if not revising:
+        used = preferences.apply(constraints, rules, state.get("preferences"))
+        if used:
+            assumptions.append(f"Using your usual preferences from past trips: {', '.join(used)}. "
+                               "Say so if this trip is different.")
 
     date_changed = revising and any(rules.get(k) for k in ("start_date", "end_date", "nights"))
     if revising and rules.get("nights") and not rules.get("end_date"):

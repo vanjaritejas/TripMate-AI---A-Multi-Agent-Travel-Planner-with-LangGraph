@@ -225,3 +225,19 @@ def test_day_edit_without_model_replans_itinerary(monkeypatch):
     assert [k for e in events for k in e if k != "__interrupt__"] == ["review", "supervisor", "edit"]
     s = graph.get_state(cfg).values
     assert len(s["itinerary"]["days"]) == 5 and s["destination_place"]["name"] == "Lisbon"
+
+
+def test_new_request_uses_learned_preferences():
+    graph = build_graph(InMemorySaver())
+    cfg = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    prefs = {"origin": "Boston", "travelers": 2, "hotel_style": "budget", "interests": ["food"]}
+    run(graph, {"user_query": "4 days in Lisbon in March", "revision_count": 0, "preferences": prefs}, cfg)
+    s = graph.get_state(cfg).values
+    assert s["origin_place"]["name"] == "Boston" and s["flight_results"]["options"]
+    assert (s["constraints"]["travelers"], s["constraints"]["hotel_style"]) == (2, "budget")
+    assert any("usual preferences" in a and "from Boston" in a for a in s["assumptions"])
+    cfg2 = {"configurable": {"thread_id": uuid.uuid4().hex}}
+    run(graph, {"user_query": "4 days in Lisbon in March for 1 person, luxury hotel", "revision_count": 0,
+                "preferences": prefs}, cfg2)
+    s2 = graph.get_state(cfg2).values
+    assert (s2["constraints"]["travelers"], s2["constraints"]["hotel_style"]) == (1, "luxury")

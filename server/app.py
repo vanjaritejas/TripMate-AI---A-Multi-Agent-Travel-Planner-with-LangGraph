@@ -24,6 +24,7 @@ from tripmate.graph import build_graph
 from tripmate.llm import llm_label
 from tripmate.mapping import day_map
 from tripmate.ics import build_trip_ics
+from tripmate import preferences as prefs_mod
 from tripmate.packing import packing_list
 from tripmate.tools.fx import money_info
 from tripmate.pdf import build_trip_pdf
@@ -181,8 +182,56 @@ def photo(name: str, country: str = "", lat: float | None = None, lon: float | N
 def create_trip(body: TripRequest, request: Request) -> StreamingResponse:
     _check_rate(request)
     thread_id = uuid.uuid4().hex
-    store.create_trip(thread_id, body.query, _owner(request))
-    return _stream(_run(thread_id, {"user_query": body.query.strip(), "revision_count": 0, "feedback": []}))
+    owner = _owner(request)
+    store.create_trip(thread_id, body.query, owner)
+    payload = {"user_query": body.query.strip(), "revision_count": 0, "feedback": []}
+    learned = _learned(owner)
+    if learned["enabled"] and learned["preferences"]:
+        payload["preferences"] = learned["preferences"]
+    return _stream(_run(thread_id, payload))
+
+
+def _learned(owner: str | None) -> dict[str, Any]:
+    """Preferences worked out from this browser's last approved trips."""
+    if not owner:
+        return {"enabled": False, "preferences": {}, "summary": [], "based_on": 0}
+    settings_row = store.get_settings(owner)
+    trips = []
+    for t in store.approved_trips(owner, settings_row["prefs_reset_at"]):
+        values = graph.get_state(_cfg(t["thread_id"])).values or {}
+        if values.get("constraints"):
+            trips.append({"constraints": values["constraints"], "origin": (values.get("origin_place") or {}).get("name")})
+    learned = prefs_mod.learn(trips)
+    return {"enabled": bool(settings_row["prefs_enabled"]), "preferences": learned,
+            "summary": prefs_mod.describe(learned), "based_on": len(trips)}
+
+
+class PreferenceSwitch(BaseModel):
+    enabled: bool
+
+
+@app.get("/api/preferences")
+def get_preferences(request: Request) -> dict[str, Any]:
+    return _learned(_owner(request))
+
+
+@app.post("/api/preferences")
+def set_preferences(body: PreferenceSwitch, request: Request) -> dict[str, Any]:
+    owner = _owner(request)
+    if not owner:
+        raise HTTPException(400, "Missing browser id")
+    store.save_settings(owner, enabled=body.enabled)
+    return _learned(owner)
+
+
+@app.delete("/api/preferences")
+def forget_preferences(request: Request) -> dict[str, Any]:
+    """Forget what was learned: only trips approved from now on count."""
+    owner = _owner(request)
+    if not owner:
+        raise HTTPException(400, "Missing browser id")
+    store.save_settings(owner, reset=True)
+    return _learned(owner)
 
 
 @app.post("/api/trips/{thread_id}/review")

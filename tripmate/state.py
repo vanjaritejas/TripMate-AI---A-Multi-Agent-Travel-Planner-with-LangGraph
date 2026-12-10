@@ -51,6 +51,7 @@ class GuardrailResult(BaseModel):
 
 class TravelState(TypedDict, total=False):
     user_query: str
+    preferences: dict[str, Any]  # learned from this browser's approved trips (optional)
     messages: Annotated[list[AnyMessage], add_messages]
     guardrail: dict[str, Any]
     constraints: dict[str, Any]
