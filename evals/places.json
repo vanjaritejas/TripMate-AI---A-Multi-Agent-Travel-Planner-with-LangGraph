@@ -160,5 +160,40 @@
   53.35,
   -6.26,
   "DUB"
+ ],
+ "florence": [
+  "Florence",
+  "Italy",
+  43.77,
+  11.25,
+  "FLR"
+ ],
+ "venice": [
+  "Venice",
+  "Italy",
+  45.44,
+  12.32,
+  "VCE"
+ ],
+ "osaka": [
+  "Osaka",
+  "Japan",
+  34.69,
+  135.5,
+  "KIX"
+ ],
+ "seattle": [
+  "Seattle",
+  "United States",
+  47.61,
+  -122.33,
+  "SEA"
+ ],
+ "tivoli": [
+  "Tivoli",
+  "Italy",
+  41.96,
+  12.8,
+  ""
  ]
 }

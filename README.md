@@ -13,6 +13,7 @@ _Hosted on Render's free plan: the first visit after a quiet period can take up 
 - Input guardrail → supervisor → parallel specialists → budget → itinerary → human review → final plan
 - Revisions re-run only the agents your feedback affects
 - Every trip is checkpointed (PostgreSQL or SQLite), private to the browser that made it, and shareable as a view-only link
+- Multi-city trips ("Rome, Florence and Venice", "3 nights in Tokyo and 2 in Kyoto"): nights split per city, a hotel and weather for each, travel between cities in the budget, city labels on every day and the route on the map; nearby places stay day trips
 - Remembers how you usually travel (home city, group size, hotel style, pace, interests) from your approved trips in this browser, fills in only what a new request leaves out, and can be switched off or forgotten
 - Approved plans come with a day-by-day map with landmark pins, a weather-based packing list, prices in your home or local currency (live ECB rates), a PDF and a calendar (`.ics`) export
 - Weather and flight tools can be served through local MCP servers

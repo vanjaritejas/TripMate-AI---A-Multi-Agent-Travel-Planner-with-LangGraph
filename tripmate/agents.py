@@ -15,7 +15,7 @@ from . import budgeting, llm
 from .config import settings
 from .mapping import day_map
 from .tools.landmarks import landmark_points
-from . import editing, preferences
+from . import editing, multicity, preferences
 from .tools.fx import to_usd
 from .parsing import agents_for_feedback, budget_only_change, check_request, parse_request, split_places
 from .state import RESEARCH_AGENTS, GuardrailResult, TravelState, TripConstraints
@@ -194,8 +194,22 @@ def supervisor_node(state: TravelState) -> dict[str, Any]:
             seen.add(name.lower())
             tidy.append(name)
     constraints["extra_destinations"] = tidy
+    # Several cities to stay in (own hotel and nights) vs. nearby places visited as day trips.
+    stops: list[dict[str, Any]] = []
+    # Stop cities are kept in the constraints so a revision still knows them (dropped if the base city changes).
+    stop_cities = [] if dest_changed else [c for c in constraints.get("stop_cities") or [] if c.lower() not in seen]
+    if (tidy or stop_cities) and dest:
+        planned = {**constraints, "extra_destinations": list(dict.fromkeys(stop_cities + tidy))}
+        stops, tidy, stop_note = multicity.plan_stops(dest, planned, state.get("stops") or [], geocode)
+        constraints["extra_destinations"] = tidy
+        if stop_note and not revising:
+            assumptions.append(stop_note)
+    constraints["stop_cities"] = [s["name"] for s in stops[1:]]
+    update["stops"] = stops
+    update["transfers"] = multicity.transfers(stops, constraints["travelers"]) if stops else []
     if tidy and dest and not revising:
-        assumptions.append(f"Staying in {dest['name']}; {', '.join(tidy)} planned as day trip{'s' if len(tidy) > 1 else ''}.")
+        assumptions.append(f"Staying in {dest['name'] if not stops else 'these cities'}; {', '.join(tidy)} "
+                           f"planned as day trip{'s' if len(tidy) > 1 else ''}.")
     if dest is None:
         reason = ("I couldn't tell where you want to go. Which city or region should I plan for?"
                   if not constraints.get("destination")
@@ -325,6 +339,22 @@ def flight_node(state: TravelState) -> dict[str, Any]:
 def hotel_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c = state["constraints"]
+    stops = state.get("stops") or []
+    if stops:  # one hotel search per city, all at the same time
+        with ThreadPoolExecutor(max_workers=len(stops)) as pool:
+            jobs = [pool.submit(search_hotels, s, s["start_date"], s["end_date"], s["nights"], c["travelers"],
+                                c["hotel_style"], c.get("interests", []), c.get("preferred_hotel") if i == 0 else None)
+                    for i, s in enumerate(stops)]
+            per_city = [j.result() for j in jobs]
+        calls = sum(r.pop("_llm_calls", 0) for r in per_city)
+        for r in per_city:
+            r.pop("_timing", None)
+        result = {**per_city[0], "by_stop": [{"city": s["name"], **r} for s, r in zip(stops, per_city)]}
+        summary = "; ".join(f"{s['name']}: {r['options'][0]['name']} ~${r['options'][0]['price_per_night']:.0f}/night"
+                            for s, r in zip(stops, per_city))
+        return {"hotel_results": result, "llm_calls": calls,
+                "trace": _trace("hotel", f"Hotels in {len(stops)} cities — {summary}.", t0, tool=per_city[0]["source"],
+                                transport="direct")}
     result = search_hotels(state["destination_place"], c["start_date"], c["end_date"], c["nights"],
                            c["travelers"], c["hotel_style"], c.get("interests", []), c.get("preferred_hotel"))
     calls = result.pop("_llm_calls", 0)
@@ -341,6 +371,26 @@ def hotel_node(state: TravelState) -> dict[str, Any]:
 def weather_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c, d = state["constraints"], state["destination_place"]
+    stops = state.get("stops") or []
+    if stops:  # each city's weather for the days you sleep there; the last city also covers departure day
+        def one(i: int, s: dict[str, Any]):
+            last = s["end_date"] if i == len(stops) - 1 else (date.fromisoformat(s["end_date"]) - timedelta(days=1)).isoformat()
+            return call_tool("weather_forecast", latitude=s["latitude"], longitude=s["longitude"],
+                             start_date=s["start_date"], end_date=last)
+        with ThreadPoolExecutor(max_workers=len(stops)) as pool:
+            parts = list(pool.map(lambda a: one(*a), enumerate(stops)))
+        days, alerts, summary = [], [], []
+        for s, (w, _) in zip(stops, parts):
+            days += [{**x, "city": s["name"]} for x in w.get("days") or []]
+            alerts += [f"{s['name']} — {a}" for a in w.get("alerts") or []]
+            summary.append(f"{s['name']}: {w.get('summary', '')}")
+        first = parts[0][0]
+        result = {"available": any(w.get("available") for w, _ in parts), "source": first.get("source", ""),
+                  "kind": "forecast" if all(w.get("kind") == "forecast" for w, _ in parts) else "seasonal",
+                  "days": sorted(days, key=lambda x: x["date"]), "alerts": alerts, "summary": " · ".join(summary)}
+        return {"weather": result,
+                "trace": _trace("weather", f"Weather for {len(stops)} cities.", t0, tool=result["source"],
+                                transport=parts[0][1])}
     result, transport = call_tool("weather_forecast", latitude=d["latitude"], longitude=d["longitude"],
                                   start_date=c["start_date"], end_date=c["end_date"])
     return {
@@ -353,7 +403,11 @@ def budget_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c = state["constraints"]
     travelers, nights, days = c["travelers"], c["nights"], c["nights"] + 1
-    _, daily = cost_level(state["destination_place"])
+    stops = state.get("stops") or []
+    # Daily spend follows where you are: each city's cost level for its days (the last city gets departure day).
+    stays = [(s, s["nights"] + (1 if i == len(stops) - 1 else 0)) for i, s in enumerate(stops)] or \
+            [(state["destination_place"], days)]
+    daily = sum(cost_level(p)[1] * n for p, n in stays) / days
     style_mult = {"budget": 0.6, "mid": 1.0, "luxury": 1.9}[c["hotel_style"]]
 
     flights = state.get("flight_results") or {}
@@ -361,7 +415,11 @@ def budget_node(state: TravelState) -> dict[str, Any]:
     if flights.get("options"):
         flight_cost = flights["options"][flights["recommended_index"]]["price_total"]
     hotels = state.get("hotel_results") or {}
-    hotel_cost = hotels["options"][hotels.get("recommended_index", 0)]["total"] if hotels.get("options") else 0.0
+    if hotels.get("by_stop"):
+        hotel_cost = sum(h["options"][h.get("recommended_index", 0)]["total"] for h in hotels["by_stop"] if h.get("options"))
+    else:
+        hotel_cost = hotels["options"][hotels.get("recommended_index", 0)]["total"] if hotels.get("options") else 0.0
+    between = sum(t["cost_total"] for t in state.get("transfers") or [])
     food = round(daily * 0.55 * style_mult * days * travelers)
     activities = round(daily * 0.30 * style_mult * days * travelers)
     transport = round(daily * 0.15 * days * travelers)
@@ -372,6 +430,8 @@ def budget_node(state: TravelState) -> dict[str, Any]:
         {"category": "Activities & entry fees", "amount": activities, "estimate": True},
         {"category": "Local transport", "amount": transport, "estimate": True},
     ]
+    if between:
+        lines.insert(2, {"category": "Travel between cities", "amount": round(between), "estimate": True})
     if not flight_cost:
         lines = [x for x in lines if x["category"] != "Flights"]
     total = sum(x["amount"] for x in lines)
@@ -488,14 +548,49 @@ def _fallback_itinerary(state: TravelState, sights: list[dict[str, Any]]) -> dic
     }
 
 
+def _stop_key(s: dict[str, Any]) -> tuple:
+    return (s["name"], s["latitude"], s["longitude"])
+
+
+def _fallback_multi(state: TravelState, stops: list[dict[str, Any]], by_city: list[list]) -> dict[str, Any]:
+    """Rule-based plan for several cities: one block per city, with a travel day between them."""
+    c = state["constraints"]
+    transfers = {t["to"]: t for t in state.get("transfers") or []}
+    days: list[dict[str, Any]] = []
+    for i, (stop, sights) in enumerate(zip(stops, by_city)):
+        sub = {**state, "destination_place": stop,
+               "constraints": {**c, "start_date": stop["start_date"], "end_date": stop["end_date"],
+                               "nights": stop["nights"], "extra_destinations": []}}
+        block = _fallback_itinerary(sub, list(sights))["days"]
+        if i < len(stops) - 1:
+            block = block[:-1]  # the next city's travel day replaces this city's departure day
+        if i > 0:
+            t = transfers.get(stop["name"])
+            block[0].update(title=f"Travel to {stop['name']}",
+                            morning=(f"{t['mode']} from {t['from']} (about {t['hours']:.0f} h)" if t
+                                     else f"Travel to {stop['name']}"))
+        days += block
+    for n, day in enumerate(days, 1):
+        day["day"] = n
+    return {"overview": f"{c['nights'] + 1} days across " + ", ".join(s["name"] for s in stops) + f" at a {c['pace']} pace.",
+            "days": days, "sights": [x for city in by_city for x in city[:8]],
+            "source": "Wikipedia geosearch + rule-based planner"}
+
+
 def itinerary_node(state: TravelState) -> dict[str, Any]:
     t0 = time.time()
     c, d = state["constraints"], state["destination_place"]
-    with ThreadPoolExecutor(max_workers=2) as pool:  # both lookups at once
-        sights_job = pool.submit(wikipedia_sights, d["latitude"], d["longitude"])
-        research_job = pool.submit(tavily_search, f"top things to do in {d['name']} {d.get('country', '')} "
+    stops = state.get("stops") or []
+    places = stops or [d]
+    where = " and ".join(p["name"] for p in places)
+    with ThreadPoolExecutor(max_workers=len(places) + 1) as pool:  # every lookup at once
+        sight_jobs = [pool.submit(wikipedia_sights, p["latitude"], p["longitude"]) for p in places]
+        research_job = pool.submit(tavily_search, f"top things to do in {where} {d.get('country', '')} "
                                                   f"{' '.join(c.get('interests', []))}")
-        sights, research = sights_job.result(), research_job.result()
+        by_city = [j.result() for j in sight_jobs]
+        research = research_job.result()
+    per_city = 15 if len(places) == 1 else max(6, 15 // len(places) + 2)
+    sights = [x for city_sights in by_city for x in city_sights[:per_city]]
     calls = 0
     itinerary: Optional[dict[str, Any]] = None
     if llm.get_llm() is not None:
@@ -518,6 +613,10 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
                 "weather_by_day": [f"{w['date']}: {w['condition']}, {w['temp_max_c']:.0f}C, {w['precip_mm']:.0f}mm"
                                    for w in weather.get("days", []) if w.get("temp_max_c") is not None],
                 "extra_destinations": c.get("extra_destinations") or [],
+                "cities": [{"city": s["name"], "from": s["start_date"], "to": s["end_date"], "nights": s["nights"]}
+                           for s in stops] or None,
+                "travel_between_cities": [f"{t['date']}: {t['from']} to {t['to']} by {t['mode'].lower()}, "
+                                          f"about {t['hours']:.0f} h" for t in state.get("transfers") or []] or None,
                 "nearby_sights": [s["name"] for s in sights[:15]],
                 "web_research": [f"{r['title']}: {r['content'][:200]}" for r in research[:4]],
                 "traveller_feedback": feedback[-3:],
@@ -531,10 +630,17 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
             itinerary = {**plan.model_dump(), "sights": sights[:15],
                          "source": "LLM planner + " + ("Tavily + " if research else "") + "Wikipedia"}
     if itinerary is None:
-        itinerary = _fallback_itinerary(state, list(sights))
+        itinerary = (_fallback_multi(state, stops, by_city) if stops else _fallback_itinerary(state, list(sights)))
+    if stops:  # the city each day happens in comes from the stops, not from the model
+        for day in itinerary.get("days") or []:
+            day["city"] = multicity.city_on(stops, day.get("date", "")) or d["name"]
     itinerary["research_links"] = [{"title": r["title"], "url": r["url"]} for r in research[:5]]
-    itinerary["landmarks"] = landmark_points(itinerary.get("days") or [], d)
+    itinerary["landmarks"] = (landmark_points(itinerary.get("days") or [], d, tuple(map(_stop_key, stops))) if stops
+                              else landmark_points(itinerary.get("days") or [], d))
     itinerary["map"] = day_map(itinerary, d)
+    if stops and itinerary["map"]:
+        itinerary["map"]["route"] = [{"name": s["name"], "lat": s["latitude"], "lon": s["longitude"],
+                                      "nights": s["nights"]} for s in stops]
     return {"itinerary": itinerary, "llm_calls": calls,
             "trace": _trace("itinerary", f"{len(itinerary['days'])}-day plan ready.", t0, tool=itinerary["source"])}
 
@@ -573,8 +679,8 @@ def edit_node(state: TravelState) -> dict[str, Any]:
                     "days_you_may_change": allowed,
                     "weather_by_day": [f"{w['date']}: {w['condition']}, {w['precip_mm']:.0f}mm" for w in weather_days
                                        if w.get("temp_max_c") is not None],
-                    "itinerary": [{k: x.get(k) for k in ("day", "date", "title", "morning", "afternoon", "evening",
-                                                          "tip")} for x in days],
+                    "itinerary": [{k: x.get(k) for k in ("day", "date", "city", "title", "morning", "afternoon",
+                                                          "evening", "tip") if x.get(k) is not None} for x in days],
                 }, default=str),
             )
             calls = 1
@@ -587,8 +693,13 @@ def edit_node(state: TravelState) -> dict[str, Any]:
         tool = "LLM day editor"
     it.update(days=new_days, last_edit={"summary": summary, "days": changed, "request": request})
     if changed:
-        it["landmarks"] = landmark_points(new_days, d)
+        stops = state.get("stops") or []
+        it["landmarks"] = (landmark_points(new_days, d, tuple(map(_stop_key, stops))) if stops
+                           else landmark_points(new_days, d))
+        route = (it.get("map") or {}).get("route")
         it["map"] = day_map(it, d)
+        if route and it["map"]:
+            it["map"]["route"] = route
     return {"itinerary": it, "llm_calls": calls,
             "trace": _trace("edit", f"{summary} (changed day{'s' if len(changed) != 1 else ''}: "
                                     f"{', '.join(map(str, changed)) or 'none'})", t0, tool=tool)}
@@ -627,7 +738,18 @@ def _fallback_final(state: TravelState) -> str:
         out += ["## Flights", f"{f['route']} — **{best['label']}**, about {best['duration_hours']} h each way, "
                 f"~${best['price_total']:,} total (estimate). [Check live fares]({best['booking_link']})", ""]
     h = state.get("hotel_results") or {}
-    if h.get("options"):
+    if h.get("by_stop"):
+        out.append("## Stay")
+        for stay in h["by_stop"]:
+            top = stay["options"][0]
+            out.append(f"- **{stay['city']}**, {stay['nights']} night{'s' if stay['nights'] != 1 else ''}: "
+                       f"**{top['name']}** ({top['area']}) — ~${top['price_per_night']:.0f}/night, ${top['total']:,} "
+                       f"total. [Search availability]({stay['search_link']})")
+        for t in state.get("transfers") or []:
+            out.append(f"- {t['date']}: {t['from']} → {t['to']} by {t['mode'].lower()}, about {t['hours']:.0f} h, "
+                       f"~${t['cost_total']:,}")
+        out.append("")
+    elif h.get("options"):
         top = h["options"][0]
         out += ["## Stay", f"**{top['name']}** ({top['area']}) — ~${top['price_per_night']:.0f}/night, "
                 f"${top['total']:,} for {h['nights']} nights. [Search availability]({h['search_link']})", ""]
@@ -668,14 +790,20 @@ def _final_payload(state: TravelState) -> dict[str, Any]:
         "flight": best_flight and {k: best_flight.get(k) for k in ("label", "duration_hours", "price_total",
                                                                    "airline", "flight_number", "booking_link")},
         "hotels": [{k: o.get(k) for k in ("name", "area", "price_per_night", "total", "url")}
-                   for o in (h.get("options") or [])[:2]],
+                   for o in (h.get("options") or [])[:2]] if not h.get("by_stop") else None,
+        "cities": [{"city": s["name"], "from": s["start_date"], "to": s["end_date"], "nights": s["nights"],
+                    "hotel": {k: (s_h.get("options") or [{}])[0].get(k) for k in ("name", "area", "price_per_night",
+                                                                                     "total", "url")}}
+                   for s, s_h in zip(state.get("stops") or [], h.get("by_stop") or [])] or None,
+        "travel_between_cities": [f"{t['date']}: {t['from']} to {t['to']} by {t['mode'].lower()}, about "
+                                  f"{t['hours']:.0f} h, ~${t['cost_total']:,} total" for t in state.get("transfers") or []] or None,
         "weather": {"summary": w.get("summary"), "alerts": (w.get("alerts") or [])[:3]},
         "budget": {k: b.get(k) for k in ("total_usd", "per_person_usd", "budget_usd", "status", "over_pct", "message",
                                          "suggestions")},
         "budget_alternatives": [f"{a['label']}: {a['detail']}" for a in b.get("alternatives") or []],
         "budget_lines": [f"{x['category']}: ${x['amount']}" for x in b.get("lines", [])],
         "overview": it.get("overview"),
-        "days": [f"Day {x['day']} ({x['date']}) {x['title']}: morning {x['morning']}; afternoon {x['afternoon']}; "
+        "days": [f"Day {x['day']} ({x['date']}{', ' + x['city'] if x.get('city') else ''}) {x['title']}: morning {x['morning']}; afternoon {x['afternoon']}; "
                  f"evening {x['evening']}" for x in it.get("days", [])],
     }
 

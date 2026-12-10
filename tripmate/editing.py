@@ -111,11 +111,19 @@ def apply_day_op(days: list[dict[str, Any]], op: dict[str, Any],
         return days, [], f"This plan has {n} days, so I couldn't find day {max(picks)}. Nothing was changed."
     if len(set(picks)) == 1:
         return days, [], "Those are the same day, so nothing was changed."
+    span = range(min(picks), max(picks) + 1) if op["op"] == "move" else picks
+    cities = {days[i - 1].get("city") for i in span}
+    if len(cities) > 1 and None not in cities:  # multi-city trips: a day can't move to another city's nights
+        a, b = days[picks[0] - 1].get("city"), days[picks[1] - 1].get("city")
+        return days, [], (f"Day {picks[0]} is in {a} and day {picks[1]} in {b}, so they can't be "
+                          f"{'swapped' if op['op'] == 'swap' else 'moved'}. Try days within the same city."
+                          if a != b else f"Moving day {picks[0]} would cross into another city. "
+                                         "Try days within the same city.")
     if 1 in picks or n in picks:
         return days, [], (f"Day 1 is your arrival and day {n} your departure, so they stay in place. "
                           f"Try moving days 2–{n - 1} instead." if n > 3 else
                           "This trip is too short to rearrange: the first and last days are travel days.")
-    content = [{k: v for k, v in d.items() if k not in ("day", "date")} for d in days]
+    content = [{k: v for k, v in d.items() if k not in ("day", "date", "city")} for d in days]
     if op["op"] == "swap":
         a, b = op["a"] - 1, op["b"] - 1
         content[a], content[b] = content[b], content[a]
@@ -130,7 +138,7 @@ def apply_day_op(days: list[dict[str, Any]], op: dict[str, Any],
     by_date = {w["date"]: w for w in weather_days or []}
     out = []
     for i, d in enumerate(days):
-        new = {"day": d["day"], "date": d["date"], **content[i]}
+        new = {"day": d["day"], "date": d["date"], **({"city": d["city"]} if d.get("city") else {}), **content[i]}
         if i + 1 in changed:  # weather notes belong to the date, not the activities
             new["title"] = WEATHER_LABEL.sub("", new.get("title") or "").strip() or new.get("title")
             w = by_date.get(d["date"])

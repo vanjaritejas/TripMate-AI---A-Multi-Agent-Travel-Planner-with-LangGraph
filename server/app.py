@@ -82,7 +82,8 @@ def _own_trip(thread_id: str, request: Request) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------- helpers
-STATE_KEYS = ("user_query", "guardrail", "constraints", "origin_place", "destination_place", "assumptions",
+STATE_KEYS = ("user_query", "guardrail", "constraints", "origin_place", "destination_place", "stops", "transfers",
+              "assumptions",
               "selected_agents", "flight_results", "hotel_results", "weather", "budget", "budget_options", "itinerary",
               "feedback",
               "revision_count", "approved", "final_response", "llm_calls", "trace")
@@ -125,7 +126,8 @@ def _run(thread_id: str, payload: Any) -> Iterator[str]:
                 yield _line({"type": "node", "node": node, "trace": update.get("trace", []),
                              "data": {k: v for k, v in update.items() if k in STATE_KEYS and k != "trace"}})
         snap = _snapshot(thread_id)
-        dest = (snap["state"].get("destination_place") or {}).get("name")
+        stops = snap["state"].get("stops") or []
+        dest = " · ".join(x["name"] for x in stops) or (snap["state"].get("destination_place") or {}).get("name")
         store.update_trip(thread_id, snap["status"], dest)
         yield _line({"type": "done", **snap})
     except Exception as exc:  # surface failures to the client instead of a broken stream

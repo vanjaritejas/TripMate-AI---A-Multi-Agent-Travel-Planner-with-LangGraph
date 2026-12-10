@@ -68,7 +68,7 @@ def offline():
         mock.patch.object(agents, "tavily_search", lambda q: []),
         mock.patch.object(agents, "call_tool", fake_call_tool),
         mock.patch("tripmate.tools.hotels.tavily_search", lambda q, **kw: []),
-        mock.patch.object(agents, "landmark_points", lambda days, d: []),
+        mock.patch.object(agents, "landmark_points", lambda days, d, stops=(): []),
     ]
     with contextlib.ExitStack() as stack:
         for p in patches:

@@ -492,3 +492,13 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .prefs-actions input { accent-color: var(--accent); }
 .link-btn { border: 0; background: none; padding: 2px 4px; color: var(--accent-strong); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .link-btn:hover { color: var(--accent); }
+
+/* Multi-city */
+.city-stay { padding: 8px 0 4px; border-top: 1px solid var(--border); }
+.city-stay:first-of-type { border-top: 0; padding-top: 0; }
+.city-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.city-head a { margin-left: auto; }
+.legs { list-style: none; margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 0.88rem; }
+.legs li { padding: 2px 0; }
+.day-city { display: block; margin-top: 4px; font-size: 0.72rem; font-weight: 600; color: var(--accent-strong); text-transform: uppercase; letter-spacing: 0.03em; }
+.city-pin span { display: inline-block; white-space: nowrap; padding: 3px 8px; border-radius: 999px; background: #1d4ed8; color: #fff; font: 600 12px/1.2 Inter, system-ui, sans-serif; box-shadow: 0 1px 4px rgba(0,0,0,.25); transform: translate(-50%, -140%); }
