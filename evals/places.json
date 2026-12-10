@@ -1,0 +1,164 @@
+{
+ "_note": "Coordinates for offline runs only (no geocoding API). Live runs use the real geocoder.",
+ "lisbon": [
+  "Lisbon",
+  "Portugal",
+  38.72,
+  -9.14,
+  "LIS"
+ ],
+ "boston": [
+  "Boston",
+  "United States",
+  42.36,
+  -71.06,
+  "BOS"
+ ],
+ "paris": [
+  "Paris",
+  "France",
+  48.86,
+  2.35,
+  "CDG"
+ ],
+ "london": [
+  "London",
+  "United Kingdom",
+  51.51,
+  -0.13,
+  "LHR"
+ ],
+ "rome": [
+  "Rome",
+  "Italy",
+  41.89,
+  12.49,
+  "FCO"
+ ],
+ "tokyo": [
+  "Tokyo",
+  "Japan",
+  35.68,
+  139.69,
+  "HND"
+ ],
+ "new york": [
+  "New York",
+  "United States",
+  40.71,
+  -74.01,
+  "JFK"
+ ],
+ "las vegas": [
+  "Las Vegas",
+  "United States",
+  36.17,
+  -115.14,
+  "LAS"
+ ],
+ "chicago": [
+  "Chicago",
+  "United States",
+  41.88,
+  -87.63,
+  "ORD"
+ ],
+ "bali": [
+  "Bali",
+  "Indonesia",
+  -8.65,
+  115.22,
+  "DPS"
+ ],
+ "singapore": [
+  "Singapore",
+  "Singapore",
+  1.29,
+  103.85,
+  "SIN"
+ ],
+ "barcelona": [
+  "Barcelona",
+  "Spain",
+  41.39,
+  2.17,
+  "BCN"
+ ],
+ "kyoto": [
+  "Kyoto",
+  "Japan",
+  35.01,
+  135.77,
+  "KIX"
+ ],
+ "reykjavik": [
+  "Reykjavik",
+  "Iceland",
+  64.15,
+  -21.94,
+  "KEF"
+ ],
+ "hanoi": [
+  "Hanoi",
+  "Vietnam",
+  21.03,
+  105.85,
+  "HAN"
+ ],
+ "bangkok": [
+  "Bangkok",
+  "Thailand",
+  13.76,
+  100.5,
+  "BKK"
+ ],
+ "prague": [
+  "Prague",
+  "Czechia",
+  50.08,
+  14.44,
+  "PRG"
+ ],
+ "berlin": [
+  "Berlin",
+  "Germany",
+  52.52,
+  13.4,
+  "BER"
+ ],
+ "dubai": [
+  "Dubai",
+  "United Arab Emirates",
+  25.2,
+  55.27,
+  "DXB"
+ ],
+ "mumbai": [
+  "Mumbai",
+  "India",
+  19.08,
+  72.88,
+  "BOM"
+ ],
+ "sydney": [
+  "Sydney",
+  "Australia",
+  -33.87,
+  151.21,
+  "SYD"
+ ],
+ "auckland": [
+  "Auckland",
+  "New Zealand",
+  -36.85,
+  174.76,
+  "AKL"
+ ],
+ "dublin": [
+  "Dublin",
+  "Ireland",
+  53.35,
+  -6.26,
+  "DUB"
+ ]
+}

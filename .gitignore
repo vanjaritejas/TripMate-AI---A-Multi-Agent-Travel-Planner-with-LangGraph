@@ -222,3 +222,6 @@ __marimo__/
 # TripMate
 data/
 .claude/
+
+# Eval results
+evals/results/

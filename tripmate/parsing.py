@@ -83,6 +83,7 @@ def extract_destination(q: str) -> Optional[str]:
         (r"\bvisit(?:ing)?\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
         (r"\b\d+\s*(?:days?|nights?|weeks?)\s+in\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
         (r"\b(?:weekend|week|stay)\s+in\s+([A-Za-z][A-Za-z .'-]+?)" + STOP, re.I),
+        (r"^\s*([A-Z][A-Za-z .'-]+?)\s+for\s+(?:a\s+|an\s+)?\d*\s*(?:days?|nights?|weeks?|weekend)\b", 0),  # "Prague for 4 nights"
         (r"\bto\s+([A-Z][A-Za-z .'-]+?)" + STOP, 0),  # capitalised place names only
         (r"\bin\s+([A-Z][A-Za-z .'-]+?)" + STOP, 0),
     ]
@@ -187,17 +188,17 @@ def extract_nights(q: str) -> Optional[int]:
 
 
 def extract_travelers(q: str) -> Optional[int]:
-    m = re.search(r"\b(\d{1,2})\s*(?:people|persons|pax|travell?ers|adults|of us|friends|guests)\b", q, re.I)
-    if m:
-        return int(m.group(1))
+    words = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
+    kid_m = re.search(r"\b(\d|" + "|".join(words) + r")\s+(?:young\s+|little\s+)?(?:kids?|children|child|sons?|"
+                      r"daughters?|teens?|teenagers?|boys?|girls?)\b", q, re.I)
+    kids = (int(kid_m.group(1)) if kid_m.group(1).isdigit() else words[kid_m.group(1).lower()]) if kid_m else 0
+    m = re.search(r"\b(\d{1,2})\s*(adults|people|persons|pax|travell?ers|of us|friends|guests)\b", q, re.I)
+    if m:  # "2 adults and 2 kids" -> 4; "4 people including 2 kids" -> 4
+        return int(m.group(1)) + (kids if m.group(2).lower() == "adults" else 0)
     m = re.search(r"family of (\d{1,2})", q, re.I)
     if m:
         return int(m.group(1))
-    words = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
-    m = re.search(r"\b(\d|" + "|".join(words) + r")\s+(?:young\s+|little\s+)?(?:kids?|children|child|sons?|"
-                  r"daughters?|teens?|teenagers?|boys?|girls?)\b", q, re.I)
-    if m:
-        kids = int(m.group(1)) if m.group(1).isdigit() else words[m.group(1).lower()]
+    if kid_m:
         pair = re.search(r"\b(we|our|us|my (wife|husband|partner)|couple)\b", q, re.I)
         return kids + (2 if pair else 1)
     if re.search(r"\b(couple|my (wife|husband|partner|girlfriend|boyfriend|fianc[eé]e?)|honeymoon|two of us)\b", q, re.I):
@@ -228,7 +229,8 @@ def extract_budget(q: str) -> tuple[Optional[float], Optional[str]]:
 def extract_style(q: str) -> Optional[str]:
     if re.search(r"luxur|5[- ]star|five[- ]star|fancy|premium|splurge", q, re.I):
         return "luxury"
-    if re.search(r"\b(cheap|cheaper|budget[- ]friendly|backpack|hostel|low[- ]cost|affordable|save money)", q, re.I):
+    if re.search(r"\b(cheap|cheaper|budget[- ]friendly|backpack|hostel|low[- ]cost|affordable|save money|"
+                 r"budget (?:travel|trip|hotels?|accommodation|stay|style))", q, re.I):
         return "budget"
     if re.search(r"mid[- ]range|moderate|3[- ]star|4[- ]star", q, re.I):
         return "mid"

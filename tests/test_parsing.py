@@ -112,3 +112,15 @@ def test_search_form_query():
 def test_budget_only_change(feedback, expected):
     from tripmate.parsing import budget_only_change
     assert budget_only_change(feedback, parse_request(feedback, TODAY)) is expected
+
+
+def test_rule_gaps_found_by_evals():
+    from datetime import date as _date
+    from tripmate.parsing import check_request, extract_style, extract_travelers, parse_request
+    assert extract_travelers("A week in Rome for 2 adults and 2 kids") == 4
+    assert extract_travelers("4 people including 2 kids") == 4
+    assert extract_travelers("me and my wife and our 2 kids") == 4
+    assert extract_style("10 days in Hanoi, budget travel, $900") == "budget"
+    assert extract_style("budget $900 for 10 days") is None
+    q = "Prague for 4 nights from Berlin, 1200 EUR total, beer and architecture"
+    assert check_request(q).allowed and parse_request(q, _date.today())["destination"] == "Prague"
