@@ -25,7 +25,9 @@ def fake_geocode(name: str):
     from tripmate.tools.geo import ALIASES
     key = ALIASES.get(name.strip().lower(), name).split(",")[0].strip().lower()
     row = PLACES.get(key)
-    return Place(name=row[0], country=row[1], latitude=row[2], longitude=row[3], iata=row[4]) if row else None
+    # Every offline place is a real city; give it a population so it counts as a known town.
+    return Place(name=row[0], country=row[1], latitude=row[2], longitude=row[3], iata=row[4],
+                 population=row[5] if len(row) > 5 else 200_000) if row else None
 
 
 def _city_at(lat: float, lon: float) -> str:
