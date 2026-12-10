@@ -321,11 +321,13 @@ def hotel_node(state: TravelState) -> dict[str, Any]:
     result = search_hotels(state["destination_place"], c["start_date"], c["end_date"], c["nights"],
                            c["travelers"], c["hotel_style"], c.get("interests", []), c.get("preferred_hotel"))
     calls = result.pop("_llm_calls", 0)
+    timing = result.pop("_timing", {})
     top = result["options"][0]
     return {
         "hotel_results": result, "llm_calls": calls,
         "trace": _trace("hotel", f"{len(result['options'])} {c['hotel_style']} options; top pick {top['name']} "
-                        f"~${top['price_per_night']:.0f}/night.", t0, tool=result["source"], transport="direct"),
+                        f"~${top['price_per_night']:.0f}/night.", t0, tool=result["source"], transport="direct",
+                        **timing),
     }
 
 

@@ -137,13 +137,20 @@ def _short(exc: Exception) -> str:
     return f"{exc.__class__.__name__}: {str(exc)[:300]}"
 
 
-def structured(schema: type[T], system: str, user: str) -> Optional[T]:
+def _sized(name: str, max_tokens: Optional[int]):
+    """The model with a smaller output allowance. Groq counts max_tokens against tokens-per-minute,
+    so short extraction calls reserve less and hit rate-limit waits less often."""
+    model = _model(name)
+    return model.model_copy(update={"max_tokens": max_tokens}) if max_tokens and model is not None else model
+
+
+def structured(schema: type[T], system: str, user: str, max_tokens: Optional[int] = None) -> Optional[T]:
     names = _model_names()
     if not names:
         return None
     messages = [("system", system), ("human", user)]
     try:
-        result = _model(names[0]).with_structured_output(schema).invoke(messages)
+        result = _sized(names[0], max_tokens).with_structured_output(schema).invoke(messages)
         if result is not None:
             return result
     except Exception as exc:  # tool-call validation, rate limit, network
@@ -152,7 +159,7 @@ def structured(schema: type[T], system: str, user: str) -> Optional[T]:
     json_system = (system + "\n\nRespond with ONLY one JSON object (no prose, no code fences) that matches "
                    "this JSON Schema:\n" + json.dumps(schema.model_json_schema()))
     for name in names:
-        llm = _model(name)
+        llm = _sized(name, max_tokens)
         if settings.active_llm == "groq":
             llm = llm.bind(response_format={"type": "json_object"})
         try:
