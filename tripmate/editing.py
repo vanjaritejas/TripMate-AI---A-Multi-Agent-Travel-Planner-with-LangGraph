@@ -15,7 +15,10 @@ NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seve
 TRIP_LEVEL = re.compile(r"\b(flights?|fly|airline|hotel|room|budget|cheap\w*|expensive|price|cost|nights?|dates?|"
                         r"travell?ers?|people|adults|kids|week|longer|shorter|extend|month|origin|destination)\b",
                         re.I)
-WET_WORDS = re.compile(r"[^.]*\brain\w*\b[^.]*\.?\s*", re.I)
+# Tip sentences about the weather describe the date, not the activities.
+WEATHER_TALK = re.compile(r"\b(?:rain\w*|drizzl\w*|showers?|storm\w*|thunder\w*|snow\w*|sun|sunny|sunshine|clear|"
+                          r"overcast|cloud\w*|fog\w*|mist\w*|wet|dry|umbrella|weather|forecast|heat\w*|hot|cold|"
+                          r"chilly|warm|humid\w*|wind\w*|breez\w*|skies|temperatures?)\b|°", re.I)
 # A weather label in a title, e.g. "(Light Drizzle)", "[Rainy Day]", " – rainy day", "Light Drizzle Day – ",
 # "Rainy Day Museums". The planner is told to keep weather out of titles; this catches older plans.
 # It describes the date, so it is dropped when the day's activities move to another date.
@@ -81,6 +84,20 @@ def is_day_edit(text: str, n_days: int) -> bool:
                 or re.search(r"\b(?:remove|skip|drop|cut|replace)\b", t))
 
 
+def _strip_weather(tip: str) -> str:
+    """Drop the sentences of a tip that talk about the weather; keep the rest."""
+    parts = re.split(r"(?<=[.!?])\s+|\s*;\s*", tip or "")
+    kept = [p.strip() for p in parts if p.strip() and not WEATHER_TALK.search(p)]
+    return " ".join(k[0].upper() + k[1:] + ("" if k[-1] in ".!?" else ".") for k in kept)
+
+
+def weather_line(w: Optional[dict[str, Any]]) -> str:
+    """'Weather: Light rain, 8–16 °C.' for one day of the weather agent's data."""
+    if not w or w.get("temp_max_c") is None:
+        return ""
+    return f"Weather: {w.get('condition') or 'Mixed'}, {w['temp_min_c']:.0f}–{w['temp_max_c']:.0f} °C."
+
+
 def _wet(day_weather: Optional[dict[str, Any]]) -> bool:
     return bool(day_weather and ((day_weather.get("precip_mm") or 0) >= 3 or (day_weather.get("precip_prob") or 0) >= 60))
 
@@ -116,11 +133,13 @@ def apply_day_op(days: list[dict[str, Any]], op: dict[str, Any],
         new = {"day": d["day"], "date": d["date"], **content[i]}
         if i + 1 in changed:  # weather notes belong to the date, not the activities
             new["title"] = WEATHER_LABEL.sub("", new.get("title") or "").strip() or new.get("title")
-            tip = WET_WORDS.sub("", new.get("tip") or "").strip()
+            w = by_date.get(d["date"])
             text = " ".join(str(new.get(k, "")) for k in ("title", "morning", "afternoon", "evening"))
-            if _wet(by_date.get(d["date"])) and not INDOOR.search(text):
-                tip = (tip + " " if tip else "") + "Rain is likely on this date — keep an indoor backup."
-            new["tip"] = tip
+            parts = [weather_line(w)]
+            if _wet(w) and not INDOOR.search(text):
+                parts.append("Rain is likely on this date — keep an indoor backup.")
+            parts.append(_strip_weather(new.get("tip") or ""))
+            new["tip"] = " ".join(p for p in parts if p)
         out.append(new)
     return out, changed, summary
 
