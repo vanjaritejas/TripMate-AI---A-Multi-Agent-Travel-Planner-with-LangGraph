@@ -77,5 +77,8 @@ def test_leading_weather_labels_are_dropped_too():
                          ("Rainy day: Museums", "Museums"), ("Hot – Beach & Gelato", "Beach & Gelato"),
                          ("Cold Morning - Vatican", "Vatican"),
                          ("Hot springs and Onsen", "Hot springs and Onsen"),  # no dash: not a label
-                         ("Snowdonia day trip", "Snowdonia day trip")]:
+                         ("Snowdonia day trip", "Snowdonia day trip"),
+                         ("Rainy Day Museums & Hidden Gems", "Museums & Hidden Gems"),
+                         ("Sunny day trip to Ostia", "Sunny day trip to Ostia"),
+                         ("Rainy day", "Rainy day")]:
         assert editing.WEATHER_LABEL.sub("", title).strip() == clean, title
