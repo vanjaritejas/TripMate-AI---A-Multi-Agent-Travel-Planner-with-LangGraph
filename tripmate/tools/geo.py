@@ -76,6 +76,7 @@ def geocode(name: str) -> Optional[Place]:
         timezone=pick.get("timezone", ""),
         iata=CITY_IATA.get(pick.get("name", name).lower()) or CITY_IATA.get(name.lower().split(",")[0].strip(), ""),
         feature=pick.get("feature_code") or "",
+        population=int(pick.get("population") or 0),
     ) if pick else None
 
 

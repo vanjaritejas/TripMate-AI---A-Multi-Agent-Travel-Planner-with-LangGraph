@@ -21,6 +21,7 @@ class Place(BaseModel):
     timezone: str = ""
     iata: str = ""
     feature: str = ""  # geocoder feature code: PPL* = city/town, ADM*/PCL*/ISL = region, country, island
+    population: int = 0
 
 
 class TripConstraints(BaseModel):

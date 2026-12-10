@@ -11,6 +11,12 @@ DAY_TRIP_KM = 120      # a city closer than this is a day trip from the base
 REGION_DAY_TRIP_KM = 600  # a region or state (e.g. Arizona from Las Vegas) is a day trip unless it is this far
 MAX_STOPS = 4
 REGION_CODES = ("ADM", "PCL", "RGN", "ISL", "AREA", "CONT")
+MAJOR_POPULATION = 100_000
+MAJOR_CODES = ("PPLC", "PPLA")  # capitals and regional seats (PPLA, PPLA2...)
+
+
+def is_major(place: dict[str, Any]) -> bool:
+    return (place.get("population") or 0) >= MAJOR_POPULATION or (place.get("feature") or "").upper().startswith(MAJOR_CODES)
 
 
 def _km(a: dict[str, Any], b: dict[str, Any]) -> float:
@@ -104,6 +110,26 @@ def city_on(stops: list[dict[str, Any]], day_iso: str) -> Optional[str]:
     return city
 
 
+def _as_dict(found: Any) -> Optional[dict[str, Any]]:
+    return found.model_dump() if hasattr(found, "model_dump") else found
+
+
+def _find_stop(name: str, base: dict[str, Any], geocode: Callable[[str], Any]) -> Optional[dict[str, Any]]:
+    """A place to stay in, or None. The geocoder knows towns, not states or regions, so 'Arizona' comes back as a
+    village in Honduras: a place counts if it is a known town in the base city's country, or a major place elsewhere."""
+    country = base.get("country") or ""
+
+    def ok(p: Optional[dict[str, Any]]) -> bool:
+        # A hamlet with no population on record is more likely a name clash than the place meant.
+        return bool(p) and (is_major(p) or (p.get("country") == country and bool(p.get("population"))))
+    if country:
+        same = _as_dict(geocode(f"{name}, {country}"))
+        if ok(same) and same.get("country") == country:
+            return same
+    found = _as_dict(geocode(name))
+    return found if ok(found) else None
+
+
 def plan_stops(dest: dict[str, Any], constraints: dict[str, Any], previous: list[dict[str, Any]],
                geocode: Callable[[str], Any]) -> tuple[list[dict[str, Any]], list[str], Optional[str]]:
     """(stops, day trips, note). One-city trips return no stops."""
@@ -111,9 +137,8 @@ def plan_stops(dest: dict[str, Any], constraints: dict[str, Any], previous: list
     extras = []
     for name in constraints.get("extra_destinations") or []:
         place = known.get(name.lower())
-        if place is None:  # same country as the base city first ("Venice, Italy"), then anywhere
-            found = (geocode(f"{name}, {dest['country']}") if dest.get("country") else None) or geocode(name)
-            place = found.model_dump() if hasattr(found, "model_dump") else found
+        if place is None:
+            place = _find_stop(name, dest, geocode)
         extras.append((name, place))
     stop_places, day_trips = classify(dest, extras)
     seen, cities = {dest["name"].lower()}, [dest]

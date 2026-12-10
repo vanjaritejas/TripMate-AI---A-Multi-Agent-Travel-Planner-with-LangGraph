@@ -65,3 +65,28 @@ def test_edits_stay_within_a_city():
     assert changed == [2, 3] and out[1]["title"] == "T3" and out[1]["city"] == "Rome"
     _, changed, msg = editing.apply_day_op(days, {"op": "move", "from": 4, "to": 5})
     assert changed == [] and ("another city" in msg or "can't" in msg)
+
+
+def test_regions_the_geocoder_turns_into_far_away_towns_stay_day_trips():
+    honduras = {"name": "Arizona", "country": "Honduras", "latitude": 15.6, "longitude": -87.3, "feature": "PPL",
+                "population": 25320}
+    london = {"name": "London", "country": "United Kingdom", "latitude": 51.5, "longitude": -0.13, "feature": "PPLC",
+              "population": 8961989}
+    positano = {"name": "Positano", "country": "Italy", "latitude": 40.63, "longitude": 14.48, "feature": "PPL",
+                "population": 3900}
+    geo = {"arizona": honduras, "arizona, united states": honduras, "london": london,
+           "london, france": london, "positano, italy": positano, "positano": positano}
+    look = lambda n: geo.get(n.lower())  # noqa: E731
+    vegas = {**VEGAS, "country": "United States"}
+    stops, trips, _ = mc.plan_stops(vegas, {"extra_destinations": ["Arizona"], "nights": 4,
+                                            "start_date": "2027-03-01"}, [], look)
+    assert stops == [] and trips == ["Arizona"]
+    paris = {"name": "Paris", "country": "France", "latitude": 48.86, "longitude": 2.35, "feature": "PPLC"}
+    stops, _, _ = mc.plan_stops(paris, {"extra_destinations": ["London"], "nights": 4, "start_date": "2027-03-01"}, [], look)
+    assert [x["name"] for x in stops] == ["Paris", "London"]  # another country, but a major city
+    stops, _, _ = mc.plan_stops(ROME, {"extra_destinations": ["Positano"], "nights": 4, "start_date": "2027-03-01"}, [], look)
+    assert [x["name"] for x in stops] == ["Rome", "Positano"]  # small town, same country
+    hamlet = {"name": "Bavaria", "country": "Italy", "latitude": 44.0, "longitude": 11.0, "feature": "PPL", "population": 0}
+    stops, trips, _ = mc.plan_stops(ROME, {"extra_destinations": ["Bavaria"], "nights": 4, "start_date": "2027-03-01"},
+                                    [], lambda n: hamlet)
+    assert stops == [] and trips == ["Bavaria"]  # same-country name clash with no population: not a stop
