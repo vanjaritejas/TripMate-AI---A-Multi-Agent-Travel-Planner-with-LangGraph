@@ -498,7 +498,7 @@ def itinerary_node(state: TravelState) -> dict[str, Any]:
             "You are an expert local travel planner. Build a realistic day-by-day itinerary. Day 1 is arrival "
             "and the last day is departure, so keep them light. Group nearby sights, respect the pace, put indoor "
             "activities on rainy days, and name specific real places, using the exact names from nearby_sights when you "
-            "include one. Write each place name in **bold** (e.g. **Colosseum**). Apply all traveller feedback. If "
+            "include one. Write each place name in **bold** (e.g. **Colosseum**). Keep weather out of day titles (no 'Rainy Day …' or '(Drizzle)'); mention weather only in the tip. Apply all traveller feedback. If "
             "extra_destinations are given, include a realistic day trip (or overnight note) for each.",
             json.dumps({
                 "destination": f"{d['name']}, {d.get('country', '')}",
@@ -557,7 +557,7 @@ def edit_node(state: TravelState) -> dict[str, Any]:
                 "You edit one part of an existing travel itinerary. Change ONLY what the traveller asks for and "
                 "return only the days you changed (usually one; at most two unless they name more days). Keep each "
                 "day's number and date. Day 1 is arrival and the last day is departure, so keep them light. Name "
-                "specific real places and write each place name in **bold**. Keep the same style as the other days.",
+                "specific real places and write each place name in **bold**. Keep weather out of day titles (no 'Rainy Day …' or '(Drizzle)'); mention weather only in the tip. Keep the same style as the other days.",
                 json.dumps({
                     "request": request,
                     "destination": f"{d['name']}, {d.get('country', '')}",

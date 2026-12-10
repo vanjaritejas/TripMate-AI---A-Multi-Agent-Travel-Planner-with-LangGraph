@@ -16,13 +16,15 @@ TRIP_LEVEL = re.compile(r"\b(flights?|fly|airline|hotel|room|budget|cheap\w*|exp
                         r"travell?ers?|people|adults|kids|week|longer|shorter|extend|month|origin|destination)\b",
                         re.I)
 WET_WORDS = re.compile(r"[^.]*\brain\w*\b[^.]*\.?\s*", re.I)
-# A weather label in a title, e.g. "(Light Drizzle)", "[Rainy Day]", " – rainy day", "Light Drizzle Day – ".
+# A weather label in a title, e.g. "(Light Drizzle)", "[Rainy Day]", " – rainy day", "Light Drizzle Day – ",
+# "Rainy Day Museums". The planner is told to keep weather out of titles; this catches older plans.
 # It describes the date, so it is dropped when the day's activities move to another date.
 WEATHER_LABEL = re.compile(r"\s*(?:[(\[][^)\]]*\b(?:rain\w*|drizzle|showers?|storm\w*|thunder\w*|snow\w*|sunny|sunshine|"
                            r"wet|hot|heat\w*|cold|chilly|fog\w*|cloud\w*|overcast|weather|forecast)\b[^)\]]*[)\]]|"
                            r"\s[-–—:]\s*(?:rainy|wet|sunny|hot|cold|snowy)(?:\s+day)?\s*$|"
                            r"^(?:light\s+|heavy\s+)?(?:rain\w*|drizzl\w*|showers?|storm\w*|snow\w*|sunny|wet|hot|cold|"
-                           r"chilly|foggy|cloudy|overcast)(?:\s+(?:day|morning|weather))?\s*[-–—:]\s*)", re.I)
+                           r"chilly|foggy|cloudy|overcast)(?:\s+(?:day|morning|weather))?\s*[-–—:]\s*|"
+                           r"^(?:rainy|wet|drizzly|snowy|stormy|sunny)\s+day\s+(?!trip\b)(?=\S))", re.I)
 INDOOR = re.compile(r"museum|gallery|church|basilica|cathedral|palace|market|indoor|class|spa|aquarium|theat", re.I)
 
 
