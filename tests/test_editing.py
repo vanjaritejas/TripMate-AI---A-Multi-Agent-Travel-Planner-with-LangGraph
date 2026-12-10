@@ -82,3 +82,19 @@ def test_leading_weather_labels_are_dropped_too():
                          ("Sunny day trip to Ostia", "Sunny day trip to Ostia"),
                          ("Rainy day", "Rainy day")]:
         assert editing.WEATHER_LABEL.sub("", title).strip() == clean, title
+
+
+def test_moved_days_get_their_new_dates_weather_in_the_tip():
+    days = [dict(d) for d in DAYS]
+    days[1]["tip"] = "Weather: Overcast (8 °C). Book the tower online."
+    days[3]["tip"] = "Light rain (18 °C) – keep the umbrella handy; the interior is covered"
+    weather = [{"date": d["date"], "condition": c, "temp_min_c": lo, "temp_max_c": hi, "precip_mm": mm}
+               for d, (c, lo, hi, mm) in zip(DAYS, [("Clear sky", 6, 15, 0), ("Light rain", 8, 16, 4),
+                                                   ("Overcast", 7, 14, 0), ("Mainly clear", 9, 18, 0),
+                                                   ("Drizzle", 8, 15, 1)])]
+    out, _, _ = editing.apply_day_op(days, {"op": "swap", "a": 2, "b": 4}, weather)
+    # day 2's date is wet and the moved-in activities are outdoors ("Beach")
+    assert out[1]["tip"] == ("Weather: Light rain, 8–16 °C. Rain is likely on this date — keep an indoor backup. "
+                             "The interior is covered.")
+    assert out[3]["tip"] == "Weather: Mainly clear, 9–18 °C. Book the tower online."
+    assert out[2]["tip"] == days[2]["tip"]  # untouched day unchanged
