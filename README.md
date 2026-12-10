@@ -126,6 +126,18 @@ The public API has a simple per-IP limit (30 planning runs per hour) to protect 
 | `DELETE` | `/api/trips/{id}` | Delete a trip and its checkpoints |
 | `GET` | `/api/health` | Active LLM, tools, MCP and database |
 
+## Evaluation
+
+`evals/cases.json` holds 26 sample requests (plans, guardrails, missing info, budget limits and 8 revisions), each with expected results. Every plan is also checked for quality: day count, no empty slots, consecutive dates, map pins, a budget that adds up, flights only with a departure city, packing list and currency info. Live runs add named places, weather-free titles and speed.
+
+```bash
+python -m evals.run                        # offline: real graph, no model or network (runs in CI)
+python -m evals.run --live --limit 8       # the deployed site's real model (30 runs/hour)
+python -m evals.run --live --judge         # plus an LLM judge score (needs a model key locally)
+```
+
+Each run prints a scorecard (pass rate by group, failures, average time per agent) and saves it to `evals/results/`.
+
 ## Project layout
 
 ```
@@ -145,7 +157,8 @@ tripmate/
   mcp_servers/     weather_server.py, flights_server.py (FastMCP)
 server/app.py      FastAPI app and streaming API
 web/               index.html, styles.css, app.js
-tests/             97 offline tests, run by GitHub Actions on every pull request
+tests/             offline tests, run by GitHub Actions on every pull request
+evals/             evaluation cases, runner, checks and optional LLM judge
 ```
 
 ## Limitations and next steps
