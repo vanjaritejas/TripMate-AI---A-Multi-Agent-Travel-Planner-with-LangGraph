@@ -574,7 +574,37 @@ function newTrip() {
   closeSidebar();
 }
 
+async function loadPrefs() {
+  try {
+    const p = await (await api("/api/preferences")).json();
+    const has = (p.summary || []).length;
+    $("prefsText").innerHTML = has
+      ? `<span class="muted">Learned from your last ${p.based_on} approved trip${p.based_on === 1 ? "" : "s"}:</span> ${p.summary.map(esc).join(" · ")}`
+      : `<span class="muted">Approve a couple of trips and TripMate will remember your usual departure city, group size, hotel style, pace and interests.</span>`;
+    $("prefsToggle").checked = !!p.enabled;
+    $("prefsForget").classList.toggle("hidden", !has);
+    if (p.enabled && has) prefillForm(p.preferences);
+  } catch { $("prefsCard").classList.add("hidden"); }
+}
+
+// Start the search form from the traveller's usual choices (once per page load; anything they change wins).
+let formPrefilled = false;
+function prefillForm(prefs) {
+  if (formPrefilled || !prefs) return;
+  formPrefilled = true;
+  const set = (sel) => { const el = document.querySelector(sel); if (el) el.checked = true; };
+  if (prefs.origin && !$("fromInput").value.trim()) {
+    $("fromInput").value = prefs.origin;
+    $("fromSub").textContent = "Your usual departure city";
+  }
+  if (prefs.travelers) { sf.adults = Math.max(1, Math.min(9, prefs.travelers)); sf.children = 0; sfTravellers(); }
+  if (prefs.hotel_style) set(`input[name="style"][value="${prefs.hotel_style}"]`);
+  if (prefs.pace) set(`input[name="pace"][value="${prefs.pace}"]`);
+  (prefs.interests || []).forEach((i) => set(`.interests input[value="${CSS.escape(i)}"]`));
+}
+
 async function loadTrips() {
+  loadPrefs();
   try {
     const trips = await (await api("/api/trips")).json();
     const list = $("tripList");
@@ -672,6 +702,17 @@ document.addEventListener("DOMContentLoaded", async () => {
     $("dbNote").textContent = `Trips made in this browser are listed here (no sign-in). Send a trip's link to share it view-only. Saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"}.`;
   } catch { $("modePill").textContent = "Offline"; }
 
+  $("prefsToggle")?.addEventListener("change", async (e) => {
+    await api("/api/preferences", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
+    toast(e.target.checked ? "New trips will use your preferences" : "Preferences turned off for new trips");
+    loadPrefs();
+  });
+  $("prefsForget")?.addEventListener("click", async () => {
+    if (!confirm("Forget your learned preferences? Only trips you approve from now on will count.")) return;
+    await api("/api/preferences", { method: "DELETE" });
+    toast("Preferences forgotten");
+    loadPrefs();
+  });
   loadTrips();
   const m = location.pathname.match(/^\/trip\/([\w-]+)/);
   if (m) openTrip(m[1]);

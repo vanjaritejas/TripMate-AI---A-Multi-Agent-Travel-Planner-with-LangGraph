@@ -77,3 +77,31 @@ def test_ics_needs_a_plan(client):
     assert c.get("/api/trips/nope/ics").status_code == 404
     store.create_trip("t-empty", "Paris for 3 nights", ME)
     assert c.get("/api/trips/t-empty/ics").status_code == 409
+
+
+def test_preferences_learned_switched_off_and_forgotten(client, monkeypatch):
+    import server.app as app_module
+    c, store = client
+    states = {f"t{i}": {"constraints": {"travelers": 2, "hotel_style": "budget", "pace": "balanced", "interests": ["food"]},
+                        "origin_place": {"name": "Boston"}} for i in range(3)}
+
+    class Snap:
+        def __init__(self, values):
+            self.values = values
+    monkeypatch.setattr(app_module.graph, "get_state", lambda cfg: Snap(states.get(cfg["configurable"]["thread_id"], {})))
+    assert c.get("/api/preferences", headers=h(ME)).json()["summary"] == []
+    for tid in states:
+        store.create_trip(tid, "Lisbon trip", ME)
+        store.update_trip(tid, "completed")
+    store.create_trip("t-other", "Rome trip", OTHER)
+    store.update_trip("t-other", "completed")
+    got = c.get("/api/preferences", headers=h(ME)).json()
+    assert got["enabled"] and got["based_on"] == 3
+    assert got["summary"] == ["from Boston", "2 travellers", "budget hotels", "food"]
+    other = c.get("/api/preferences", headers=h(OTHER)).json()
+    assert other["summary"] == [] and other["based_on"] == 0  # another browser's trips never mix in
+    assert c.post("/api/preferences", json={"enabled": False}, headers=h(ME)).json()["enabled"] is False
+    assert c.post("/api/preferences", json={"enabled": True}, headers=h(ME)).json()["enabled"] is True
+    forgot = c.delete("/api/preferences", headers=h(ME)).json()
+    assert forgot["summary"] == [] and forgot["based_on"] == 0
+    assert c.delete("/api/preferences").status_code == 400

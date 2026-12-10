@@ -38,6 +38,14 @@
         <button class="icon-btn only-mobile" id="closeSidebar" aria-label="Close">✕</button>
       </div>
       <ul class="trip-list" id="tripList"><li class="muted small">No trips yet.</li></ul>
+      <section class="prefs" id="prefsCard" aria-labelledby="prefsTitle">
+        <h3 id="prefsTitle">Your preferences</h3>
+        <p class="small" id="prefsText">Loading…</p>
+        <div class="prefs-actions">
+          <label class="small"><input type="checkbox" id="prefsToggle" /> Use for new trips</label>
+          <button type="button" class="link-btn small" id="prefsForget">Forget</button>
+        </div>
+      </section>
       <p class="sidebar-foot small muted" id="dbNote"></p>
     </aside>
 

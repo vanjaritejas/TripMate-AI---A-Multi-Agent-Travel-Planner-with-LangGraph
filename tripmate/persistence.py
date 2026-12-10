@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS trips (
 """
 # Each browser has an anonymous owner id; trips saved before this existed have none.
 OWNER_DDL = "ALTER TABLE trips ADD COLUMN owner TEXT"
+# Per-browser switch for preference memory, and when it was last cleared.
+SETTINGS_DDL = """
+CREATE TABLE IF NOT EXISTS owner_settings (
+    owner TEXT PRIMARY KEY,
+    prefs_enabled INTEGER NOT NULL DEFAULT 1,
+    prefs_reset_at TEXT
+)
+"""
 
 
 def _now() -> str:
@@ -49,6 +57,7 @@ class Store:
             with self.pool.connection() as conn:
                 conn.execute(TRIPS_DDL)
                 conn.execute(OWNER_DDL.replace("ADD COLUMN", "ADD COLUMN IF NOT EXISTS"))
+                conn.execute(SETTINGS_DDL)
         else:
             from langgraph.checkpoint.sqlite import SqliteSaver
 
@@ -61,6 +70,7 @@ class Store:
                 self.conn.execute(TRIPS_DDL)
                 if "owner" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(trips)")}:
                     self.conn.execute(OWNER_DDL)
+                self.conn.execute(SETTINGS_DDL)
                 self.conn.commit()
 
     def _exec(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
@@ -87,6 +97,24 @@ class Store:
     def list_trips(self, owner: str, limit: int = 30) -> list[dict[str, Any]]:
         """Only the trips saved from one browser."""
         return self._exec("SELECT * FROM trips WHERE owner = ? ORDER BY updated_at DESC LIMIT ?", (owner, limit))
+
+    def approved_trips(self, owner: str, since: str | None = None, limit: int = 5) -> list[dict[str, Any]]:
+        """This browser's approved trips, newest first (optionally only those approved after `since`)."""
+        return self._exec("SELECT * FROM trips WHERE owner = ? AND status = 'completed' AND updated_at > ? "
+                          "ORDER BY updated_at DESC LIMIT ?", (owner, since or "", limit))
+
+    def get_settings(self, owner: str) -> dict[str, Any]:
+        rows = self._exec("SELECT * FROM owner_settings WHERE owner = ?", (owner,))
+        return rows[0] if rows else {"owner": owner, "prefs_enabled": 1, "prefs_reset_at": None}
+
+    def save_settings(self, owner: str, enabled: bool | None = None, reset: bool = False) -> dict[str, Any]:
+        cur = self.get_settings(owner)
+        enabled_v = int(cur["prefs_enabled"] if enabled is None else enabled)
+        reset_at = _now() if reset else cur["prefs_reset_at"]
+        self._exec("DELETE FROM owner_settings WHERE owner = ?", (owner,))
+        self._exec("INSERT INTO owner_settings (owner, prefs_enabled, prefs_reset_at) VALUES (?,?,?)",
+                   (owner, enabled_v, reset_at))
+        return self.get_settings(owner)
 
     def get_trip(self, thread_id: str) -> dict[str, Any] | None:
         rows = self._exec("SELECT * FROM trips WHERE thread_id = ?", (thread_id,))

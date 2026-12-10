@@ -192,9 +192,11 @@ def extract_travelers(q: str) -> Optional[int]:
     kid_m = re.search(r"\b(\d|" + "|".join(words) + r")\s+(?:young\s+|little\s+)?(?:kids?|children|child|sons?|"
                       r"daughters?|teens?|teenagers?|boys?|girls?)\b", q, re.I)
     kids = (int(kid_m.group(1)) if kid_m.group(1).isdigit() else words[kid_m.group(1).lower()]) if kid_m else 0
-    m = re.search(r"\b(\d{1,2})\s*(adults|people|persons|pax|travell?ers|of us|friends|guests)\b", q, re.I)
-    if m:  # "2 adults and 2 kids" -> 4; "4 people including 2 kids" -> 4
-        return int(m.group(1)) + (kids if m.group(2).lower() == "adults" else 0)
+    m = re.search(r"\b(\d{1,2}|one|a single)\s*(adults?|people|persons?|pax|travell?ers?|of us|friends|guests?)\b",
+                  q, re.I)
+    if m:  # "2 adults and 2 kids" -> 4; "4 people including 2 kids" -> 4; "1 person" -> 1
+        n = int(m.group(1)) if m.group(1).isdigit() else 1
+        return n + (kids if m.group(2).lower().startswith("adult") else 0)
     m = re.search(r"family of (\d{1,2})", q, re.I)
     if m:
         return int(m.group(1))
