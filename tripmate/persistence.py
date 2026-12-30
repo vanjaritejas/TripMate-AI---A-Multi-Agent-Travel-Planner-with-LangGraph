@@ -5,6 +5,7 @@ Otherwise a local SQLite file is used so the app runs with no database server.
 """
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -12,6 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from .config import settings
+
+log = logging.getLogger(__name__)
+CONNECT_TIMEOUT = 20  # seconds to reach Postgres at start-up before falling back (each attempt: up to 10 s)
 
 TRIPS_DDL = """
 CREATE TABLE IF NOT EXISTS trips (
@@ -43,35 +47,53 @@ def _now() -> str:
 class Store:
     def __init__(self) -> None:
         self.backend = "postgres" if settings.database_url.startswith(("postgres://", "postgresql://")) else "sqlite"
+        self.degraded: str | None = None  # why trips are only kept temporarily, if they are
         self._lock = threading.Lock()
         if self.backend == "postgres":
-            from langgraph.checkpoint.postgres import PostgresSaver
-            from psycopg.rows import dict_row
-            from psycopg_pool import ConnectionPool
+            try:
+                self._open_postgres()
+                return
+            except Exception as exc:  # e.g. an expired free database: keep the site up with temporary storage
+                log.error("PostgreSQL is unreachable (%s: %s); using temporary SQLite storage instead.",
+                          exc.__class__.__name__, str(exc)[:200])
+                pool = getattr(self, "pool", None)
+                if pool is not None:
+                    pool.close()
+                self.backend = "sqlite"
+                self.degraded = "The database is unreachable, so trips are saved temporarily and may be lost on restart."
+        self._open_sqlite()
 
-            url = settings.database_url.replace("postgres://", "postgresql://", 1)
-            self.pool = ConnectionPool(url, max_size=10, open=True,
-                                       kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row})
-            self.checkpointer = PostgresSaver(self.pool)
-            self.checkpointer.setup()
-            with self.pool.connection() as conn:
-                conn.execute(TRIPS_DDL)
-                conn.execute(OWNER_DDL.replace("ADD COLUMN", "ADD COLUMN IF NOT EXISTS"))
-                conn.execute(SETTINGS_DDL)
-        else:
-            from langgraph.checkpoint.sqlite import SqliteSaver
+    def _open_postgres(self) -> None:
+        from langgraph.checkpoint.postgres import PostgresSaver
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
 
-            Path(settings.sqlite_path).parent.mkdir(parents=True, exist_ok=True)
-            self.conn = sqlite3.connect(settings.sqlite_path, check_same_thread=False)
-            self.conn.row_factory = sqlite3.Row
-            self.checkpointer = SqliteSaver(self.conn)
-            self.checkpointer.setup()
-            with self._lock:
-                self.conn.execute(TRIPS_DDL)
-                if "owner" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(trips)")}:
-                    self.conn.execute(OWNER_DDL)
-                self.conn.execute(SETTINGS_DDL)
-                self.conn.commit()
+        url = settings.database_url.replace("postgres://", "postgresql://", 1)
+        self.pool = ConnectionPool(url, max_size=10, open=False,
+                                   kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row,
+                                           "connect_timeout": min(10, CONNECT_TIMEOUT)})
+        self.pool.open(wait=True, timeout=CONNECT_TIMEOUT)
+        self.checkpointer = PostgresSaver(self.pool)
+        self.checkpointer.setup()
+        with self.pool.connection() as conn:
+            conn.execute(TRIPS_DDL)
+            conn.execute(OWNER_DDL.replace("ADD COLUMN", "ADD COLUMN IF NOT EXISTS"))
+            conn.execute(SETTINGS_DDL)
+
+    def _open_sqlite(self) -> None:
+        from langgraph.checkpoint.sqlite import SqliteSaver
+
+        Path(settings.sqlite_path).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(settings.sqlite_path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.checkpointer = SqliteSaver(self.conn)
+        self.checkpointer.setup()
+        with self._lock:
+            self.conn.execute(TRIPS_DDL)
+            if "owner" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(trips)")}:
+                self.conn.execute(OWNER_DDL)
+            self.conn.execute(SETTINGS_DDL)
+            self.conn.commit()
 
     def _exec(self, sql: str, params: tuple = ()) -> list[dict[str, Any]]:
         if self.backend == "postgres":

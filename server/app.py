@@ -164,6 +164,7 @@ def health() -> dict[str, Any]:
         },
         "mcp": settings.use_mcp,
         "database": store.backend,
+        "database_note": store.degraded,
     }
 
 
