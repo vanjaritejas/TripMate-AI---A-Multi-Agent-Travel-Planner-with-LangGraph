@@ -732,7 +732,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     const live = [h.tools.tavily && "Tavily", h.tools.aviationstack && "AviationStack", "Open-Meteo", "Wikipedia"].filter(Boolean);
     pill.textContent = `${h.llm} · ${live.join(", ")}${h.mcp ? " · MCP" : ""}`;
     pill.classList.toggle("live", !h.llm.startsWith("Rule"));
-    $("dbNote").textContent = `Trips made in this browser are listed here (no sign-in). Send a trip's link to share it view-only. Saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"}.`;
+    $("dbNote").textContent = h.database_note
+      ? `⚠️ ${h.database_note}`
+      : `Trips made in this browser are listed here (no sign-in). Send a trip's link to share it view-only. Saved in ${h.database === "postgres" ? "PostgreSQL" : "SQLite"}.`;
+    $("dbNote").classList.toggle("warn-note", !!h.database_note);
   } catch { $("modePill").textContent = "Offline"; }
 
   $("prefsToggle")?.addEventListener("change", async (e) => {
